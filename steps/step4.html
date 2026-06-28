@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body { margin: 0; padding: 20px; font-family: -apple-system, sans-serif; background: transparent; color: #fff; }
+        h3 { font-size: 16px; margin-bottom: 20px; color: #007acc; border-bottom: 1px solid #333; padding-bottom: 8px; }
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; font-size: 12px; color: #aaa; margin-bottom: 6px; }
+        .form-group input[type="number"] {
+            width: 100%; background: #252526; border: 1px solid #3c3c3c; color: white; padding: 7px 10px; border-radius: 4px; font-size: 13px; box-sizing: border-box;
+        }
+        .form-row {
+            display: flex; gap: 10px;
+        }
+        .form-row .form-group { flex: 1; }
+        .action-btn {
+            width: 100%; padding: 11px; background: #6f42c1; border: none; color: white; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: bold; margin-top: 15px; transition: 0.2s;
+        }
+        .action-btn:hover { background: #8250df; }
+        .status-info { margin-top: 15px; font-size: 12px; color: #bbb; background: #1e1e1e; padding: 12px; border-radius: 4px; display: none; font-family: monospace; line-height: 1.5; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+
+    <h3>⚙️ Step 4: 拓扑层级编码预处理</h3>
+    
+    <div class="form-group">
+        <label>内部 KNN 邻域点数 (internal_knn)</label>
+        <input type="number" id="internal-knn" value="8" min="4" max="64" step="1">
+    </div>
+
+    <div class="form-group">
+        <label>聚类权重系数 (cluster_weights)</label>
+    </div>
+    <div class="form-row">
+        <div class="form-group">
+            <label style="font-size:10px;">w_dist · 距离权重</label>
+            <input type="number" id="w-dist" value="1.0" min="0" max="100" step="0.1">
+        </div>
+        <div class="form-group">
+            <label style="font-size:10px;">w_normal · 法线权重</label>
+            <input type="number" id="w-normal" value="15.0" min="0" max="100" step="0.1">
+        </div>
+    </div>
+    <div class="form-row">
+        <div class="form-group">
+            <label style="font-size:10px;">w_curv · 曲率权重</label>
+            <input type="number" id="w-curv" value="2.0" min="0" max="100" step="0.1">
+        </div>
+        <div class="form-group">
+            <label style="font-size:10px;">w_compact · 紧致度权重</label>
+            <input type="number" id="w-compact" value="5.0" min="0" max="100" step="0.1">
+        </div>
+    </div>
+
+    <button class="action-btn" id="exec-btn">启动拓扑层级编码</button>
+
+    <div class="status-info" id="status-box"></div>
+
+    <script>
+        const { ipcRenderer } = require('electron');
+
+        document.getElementById('exec-btn').onclick = async () => {
+            const internalKnn = parseInt(document.getElementById('internal-knn').value);
+            const wDist = parseFloat(document.getElementById('w-dist').value);
+            const wNormal = parseFloat(document.getElementById('w-normal').value);
+            const wCurv = parseFloat(document.getElementById('w-curv').value);
+            const wCompact = parseFloat(document.getElementById('w-compact').value);
+            const statusBox = document.getElementById('status-box');
+            
+            if (window.parent && typeof window.parent.beginStepExecution === 'function') {
+                window.parent.beginStepExecution();
+            }
+
+            statusBox.style.display = "block";
+            statusBox.innerHTML = "⏳ 正在通过 IPC 网桥请求 Python 执行拓扑层级编码...";
+
+            try {
+                const config = {
+                    cluster_weights: [wDist, wNormal, wCurv, wCompact],
+                    internal_knn: internalKnn
+                };
+
+                // 第一步：执行计算（args 包一层 config）
+                const execResponse = await ipcRenderer.invoke('execute-pipeline-step', {
+                    stepId: 4,
+                    args: { config: config },
+                    renderParams: { sub_channel: 0, pc_idx: 0 },
+                    action: "execute"
+                });
+
+                const stepData = execResponse.step_data;
+                const partCount = stepData.encoded_parts_count || 0;
+
+                // 第二步：为每个零件拉取原始点云 + 4 个层级质心
+                const allPartsData = [];
+                for (let pcIdx = 0; pcIdx < partCount; pcIdx++) {
+                    const rawResp = await ipcRenderer.invoke('execute-pipeline-step', {
+                        stepId: 4, args: {},
+                        renderParams: { sub_channel: 0, pc_idx: pcIdx },
+                        action: "preview"
+                    });
+                    const rawPoints = rawResp.render_points || [];
+
+                    const stagesPoints = [];
+                    for (let s = 1; s <= 4; s++) {
+                        const stageResp = await ipcRenderer.invoke('execute-pipeline-step', {
+                            stepId: 4, args: {},
+                            renderParams: { sub_channel: s, pc_idx: pcIdx },
+                            action: "preview"
+                        });
+                        stagesPoints.push(stageResp.render_points || []);
+                    }
+                    allPartsData.push({
+                        raw: rawPoints,
+                        stages: stagesPoints
+                    });
+                }
+
+                statusBox.innerHTML = `🟢 <b>拓扑编码完毕!</b><br>
+    ➔ 处理零件数: ${partCount}<br>
+    ${allPartsData.map((p,i) => `零件${i}: 原始${p.raw.length}点 | S1:${p.stages[0].length} S2:${p.stages[1].length} S3:${p.stages[2].length} S4:${p.stages[3].length}`).join('\n')}`;
+
+                if (window.parent && typeof window.parent.renderStep4MultiView === 'function') {
+                    window.parent.renderStep4MultiView(null, allPartsData);
+                }
+
+                if (window.parent && typeof window.parent.unlockNextStep === 'function') {
+                    window.parent.unlockNextStep();
+                }
+
+            } catch (err) {
+                statusBox.innerHTML = `❌ 算法网桥计算失败:<br>${err.message}`;
+            }
+        };
+    </script>
+</body>
+</html>

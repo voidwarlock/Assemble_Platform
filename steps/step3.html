@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body { margin: 0; padding: 20px; font-family: -apple-system, sans-serif; background: transparent; color: #fff; }
+        h3 { font-size: 16px; margin-bottom: 20px; color: #007acc; border-bottom: 1px solid #333; padding-bottom: 8px; }
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; font-size: 12px; color: #aaa; margin-bottom: 6px; }
+        .form-group input[type="number"] {
+            width: 100%; background: #252526; border: 1px solid #3c3c3c; color: white; padding: 7px 10px; border-radius: 4px; font-size: 13px; box-sizing: border-box;
+        }
+        .action-btn {
+            width: 100%; padding: 11px; background: #e0a800; border: none; color: #111; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: bold; margin-top: 15px; transition: 0.2s;
+        }
+        .action-btn:hover { background: #ffc107; }
+        .status-info { margin-top: 15px; font-size: 12px; color: #888; background: #1e1e1e; padding: 10px; border-radius: 4px; line-height: 1.6; display: none; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+
+    <h3>🧬 Step 3: 零部件独立分割</h3>
+    
+    <div class="form-group">
+        <label>聚类邻域半径 (Eps)</label>
+        <input type="number" id="dbscan-eps" value="0.1" step="0.01">
+    </div>
+
+    <div class="form-group">
+        <label>核心点最小数量 (Min Points)</label>
+        <input type="number" id="dbscan-minpts" value="10">
+    </div>
+
+    <button class="action-btn" id="exec-btn">运行 DBSCAN 聚类分割</button>
+
+    <div class="status-info" id="status-box"></div>
+
+    <script>
+        const { ipcRenderer } = require('electron');
+
+        document.getElementById('exec-btn').onclick = async () => {
+            const eps = document.getElementById('dbscan-eps').value;
+            const minpts = document.getElementById('dbscan-minpts').value;
+            const statusBox = document.getElementById('status-box');
+            
+            if (window.parent && typeof window.parent.beginStepExecution === 'function') {
+                window.parent.beginStepExecution();
+            }
+
+            statusBox.style.display = "block";
+            statusBox.innerHTML = "⏳ 正在通过 IPC 网桥请求 Python 执行 DBSCAN 算法...";
+
+            try {
+                const epsVal = parseFloat(eps);
+                const minVal = parseInt(minpts);
+
+                // 第一步：执行计算，拉取全量合并点云
+                const allResponse = await ipcRenderer.invoke('execute-pipeline-step', {
+                    stepId: 3,
+                    args: { dbscan_eps: epsVal, dbscan_min_points: minVal },
+                    renderParams: { sub_channel: 0, pc_idx: 0 },
+                    action: "execute"
+                });
+
+                const allPoints = allResponse.render_points;
+                const stepData = allResponse.step_data;
+                const partCount = stepData.clusters_found || 0;
+
+                // 第二步：逐个拉取每个零件的独立点云（preview 模式，只取缓存不重新执行）
+                const partPointsList = [];
+                for (let i = 0; i < partCount; i++) {
+                    const partResp = await ipcRenderer.invoke('execute-pipeline-step', {
+                        stepId: 3,
+                        args: {},
+                        renderParams: { sub_channel: i + 1, pc_idx: 0 },
+                        action: "preview"
+                    });
+                    partPointsList.push(partResp.render_points || []);
+                }
+
+                statusBox.innerHTML = `🟢 <b>聚类切分完毕!</b><br>
+                                       ➔ 分割出零件数: ${partCount}<br>
+                                       ➔ 实际拉取零件数: ${partPointsList.length}<br>
+                                       ➔ 聚类总点数: ${allPoints ? allPoints.length : 0}<br>
+                                       ➔ 各零件点数: ${partPointsList.map(p => p.length).join(', ')}`;
+
+                // 委托父窗口在抽屉 slot-3 渲染多零件视口
+                if (window.parent && typeof window.parent.renderStep3MultiView === 'function') {
+                    window.parent.renderStep3MultiView(allPoints, partPointsList);
+                }
+
+                // 更新全局主视图
+                if (window.parent && typeof window.parent.update3DPointCloud === 'function') {
+                    window.parent.update3DPointCloud(allPoints);
+                    window.parent.unlockNextStep();
+                }
+
+            } catch (err) {
+                statusBox.innerHTML = `❌ 算法网桥计算失败:<br><span style="color:#f44336; font-family:monospace; font-size:11px;">${err.message}</span>`;
+            }
+        };
+    </script>
+</body>
+</html>

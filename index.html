@@ -1,0 +1,1373 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>数字化装配 - 强流程解耦调参监控系统</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body, html { width: 100%; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #121212; color: #fff; overflow: hidden; }
+
+        #welcome-page { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(circle, #2a2a2a 0%, #111 100%); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 999; transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1); }
+        #welcome-page h1 { font-size: 30px; margin-bottom: 20px; letter-spacing: 2px; font-weight: 600; }
+        .start-btn { padding: 12px 40px; background: #007acc; border: none; color: white; font-size: 15px; border-radius: 25px; cursor: pointer; transition: 0.2s; box-shadow: 0 4px 15px rgba(0, 122, 204, 0.3); }
+        .start-btn:hover { background: #0098ff; transform: scale(1.05); }
+
+        #workspace { display: none; width: 100%; height: 100%; flex-direction: column; }
+        #step-navbar { height: 90px; background: #1e1e1e; border-bottom: 1px solid #2d2d2d; display: flex; align-items: center; justify-content: center; padding: 0 50px; position: relative; gap: 40px; z-index: 100; }
+        .step-node { display: flex; flex-direction: column; align-items: center; position: relative; z-index: 2; width: 130px; }
+        .step-circle { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: bold; margin-bottom: 8px; border: 2px solid transparent; transition: all 0.3s ease; box-shadow: 0 3px 6px rgba(0,0,0,0.3); }
+        .step-text { font-size: 12px; text-align: center; font-weight: 500; white-space: nowrap; transition: color 0.3s; }
+        .step-node.status-blue .step-circle { background: #007acc; color: #fff; border-color: #0098ff; cursor: pointer; transform: scale(1.08); }
+        .step-node.status-blue .step-text { color: #0098ff; font-weight: bold; }
+        .step-node.status-green .step-circle { background: #28a745; color: #fff; border-color: #34ce57; cursor: pointer; }
+        .step-node.status-green .step-text { color: #a2a2a2; }
+        .step-node.status-green:hover .step-circle { background: #218838; transform: scale(1.05); }
+        .step-node.status-green:hover .step-text { color: #fff; }
+        .step-node.status-grey .step-circle { background: #2d2d2d; color: #666; border-color: #3c3c3c; cursor: not-allowed; }
+        .step-node.status-grey .step-text { color: #555; }
+        .step-node.status-grey { pointer-events: none; }
+
+        #main-container { flex: 1; display: flex; width: 100%; position: relative; overflow: hidden; }
+        #left-panel { width: 350px; background: #1a1a1a; border-right: 1px solid #2d2d2d; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; z-index: 50; }
+        #controls-iframe { width: 100%; flex: 1; border: none; background: transparent; }
+        #next-step-container { border-top: 1px solid #2d2d2d; padding: 15px 20px 20px 20px; background: #161616; display: flex; flex-direction: column; gap: 12px; }
+        .next-btn { width: 100%; padding: 12px; background: #6f42c1; border: none; color: white; border-radius: 4px; cursor: pointer; font-size: 14px; font-weight: bold; transition: background 0.2s; display: flex; justify-content: center; align-items: center; }
+        .next-btn:hover:not(:disabled) { background: #5a32a3; }
+        .next-btn:disabled { background: #2d2d2d; color: #666; cursor: not-allowed; }
+        .point-size-controller { background: #222; border: 1px solid #333; padding: 8px 12px; border-radius: 6px; display: flex; align-items: center; justify-content: space-between; user-select: none; }
+        .size-btn-group { display: flex; gap: 6px; }
+        .size-btn { width: 28px; height: 28px; background: #2d2d2d; border: 1px solid #444; color: #fff; font-size: 14px; font-weight: bold; border-radius: 4px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.15s; }
+        .size-btn:hover { background: #007acc; border-color: #0098ff; }
+        .size-btn:active { transform: scale(0.9); }
+        .size-value-display { font-size: 12px; font-family: monospace; font-weight: bold; color: #0098ff; text-align: left; }
+
+        #right-viewer { flex: 1; height: 100%; background: #151515; overflow-y: auto; overflow-x: hidden; scroll-behavior: smooth; padding: 20px 24px; display: flex; flex-direction: column; gap: 0px; position: relative; }
+        #right-viewer::-webkit-scrollbar { width: 6px; }
+        #right-viewer::-webkit-scrollbar-track { background: transparent; }
+        #right-viewer::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+
+        .nb-cell { background: #1e1e1e; border: 1px solid #333; border-radius: 8px; margin-bottom: 16px; overflow: hidden; display: flex; flex-direction: column; transition: all 0.5s cubic-bezier(0.25, 1, 0.5, 1); opacity: 1; }
+        .nb-cell-header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #252526; border-bottom: 1px solid #333; font-size: 12px; flex-shrink: 0; }
+        .nb-cell-prompt { font-family: 'SF Mono', 'Fira Code', monospace; color: #569cd6; font-size: 11px; min-width: 48px; }
+        .nb-cell-output { position: relative; background: #1a1a1a; overflow: hidden; flex: 1; width: 100%; min-height: 100px; transition: height 0.5s ease; }
+        .nb-cell-status { display: flex; align-items: center; justify-content: space-between; padding: 6px 14px; background: #1e1e1e; border-top: 1px solid #2a2a2a; font-size: 10px; color: #888; font-family: 'SF Mono', 'Fira Code', monospace; flex-shrink: 0; }
+
+        .step3-nav-btn { background: #2d2d2d; border: 1px solid #444; color: #fff; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-size: 14px; transition: all 0.2s; }
+        .step3-nav-btn:hover:not(:disabled) { background: #007acc; border-color: #0098ff; }
+        .step3-nav-btn:disabled { background: #1a1a1a; color: #555; cursor: not-allowed; border-color: #2a2a2a; }
+
+        #step1-container { width: 100%; height: calc(100vh - 130px); flex-shrink: 0; transition: all 0.4s cubic-bezier(0.25, 1, 0.5, 1); }
+        #step1-panel { height: 100%; }
+        .flow-down-arrow { height: 0px; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #6f42c1; font-size: 22px; font-weight: bold; transition: all 0.4s ease; opacity: 0; user-select: none; margin: 0; }
+        .flow-down-arrow.active { height: 40px; opacity: 1; margin-bottom: 12px; margin-top: 0; }
+        #step2-container { display: none; width: 100%; gap: 16px; height: 0px; flex-shrink: 0; flex-direction: row; transition: all 0.4s cubic-bezier(0.25, 1, 0.5, 1); }
+        #step2-container.active { display: flex; height: calc(50vh - 120px); margin-bottom: 16px; }
+        #cell-plane, #cell-object { flex: 1; height: 100%; }
+
+        #right-viewer.evolved #step1-container { height: 0px !important; opacity: 0; margin: 0; padding: 0; overflow: hidden; border: none; }
+        #right-viewer.evolved #step1-panel { height: 0px !important; }
+        #right-viewer.evolved .flow-down-arrow { height: 0px !important; opacity: 0; margin: 0 !important; padding: 0; }
+        #right-viewer.evolved #step2-container { height: calc(100vh - 130px) !important; gap: 0px; margin-bottom: 0; }
+        #right-viewer.evolved #cell-plane { flex: 0 0 0px; opacity: 0; width: 0; overflow: hidden; border: none; margin: 0; padding: 0; display: none; }
+        #right-viewer.evolved #cell-object { flex: 1; width: 100%; height: 100%; }
+
+        #right-viewer.advanced #step2-container { height: 0px !important; opacity: 0; margin: 0; padding: 0; overflow: hidden; border: none; display: none !important; }
+        #right-viewer.advanced #cell-object { height: 0px !important; opacity: 0; }
+
+        #step4-container { display: none; width: 100%; gap: 12px; flex-shrink: 0; flex-direction: row; align-items: flex-start; }
+        #step4-container.active { display: flex; }
+        #step3-wrapper { display: flex; flex-direction: column; gap: 12px; align-items: center; flex-shrink: 0; }
+        #step4-panels { display: flex; flex-wrap: wrap; gap: 10px; flex: 1; min-width: 0; align-content: flex-start; }
+
+        .part-img-btn {
+            width: 100%; height: 120px; padding: 10px;
+            background: #252526; border: 2px solid #444; border-radius: 6px;
+            cursor: pointer; display: flex; flex-direction: column;
+            align-items: center; justify-content: space-between; gap: 8px;
+            transition: all 0.2s ease; flex-shrink: 0;
+        }
+        .part-img-btn:hover { border-color: #007acc; background: #2d2d2d; transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0, 122, 204, 0.2); }
+        .part-img-btn.active { border-color: #0098ff; background: #1a3a5c; box-shadow: 0 0 15px rgba(0, 152, 255, 0.4); }
+        .part-img-btn.matched { border-color: #28a745; background: #1a3c2a; box-shadow: 0 0 15px rgba(40, 167, 69, 0.4); }
+        .part-img-btn span { color: #ccc; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; text-align: center; }
+        .part-img-btn.active span { color: #0098ff; }
+        .part-img-btn.matched span { color: #28a745; }
+        .part-img-btn img { width: 90px; height: 90px; object-fit: contain; border-radius: 4px; background: #111; flex-shrink: 0; }
+
+        #right-drawer { position: fixed; top: 0; right: -400px; width: 400px; height: 100%; background: #1a1a1a; border-left: 1px solid #2d2d2d; z-index: 200; transition: right 0.3s cubic-bezier(0.4, 0, 0.2, 1); display: flex; flex-direction: column; resize: horizontal; overflow: auto; min-width: 280px; max-width: 600px; }
+        #right-drawer.open { right: 0; }
+        #drawer-resize-handle { position: absolute; left: 0; top: 0; width: 4px; height: 100%; cursor: ew-resize; z-index: 201; background: transparent; transition: background 0.2s; }
+        #drawer-resize-handle:hover { background: #007acc; }
+        #drawer-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: #252526; border-bottom: 1px solid #333; flex-shrink: 0; }
+        #drawer-header span { color: #ccc; font-size: 13px; font-weight: 600; letter-spacing: 0.5px; }
+        #drawer-close-btn { background: none; border: none; color: #888; font-size: 18px; cursor: pointer; padding: 4px 8px; border-radius: 4px; transition: all 0.15s; }
+        #drawer-close-btn:hover { background: #333; color: #fff; }
+        #drawer-content { flex: 1; overflow-y: auto; padding: 16px; }
+        #drawer-content::-webkit-scrollbar { width: 4px; }
+        #drawer-content::-webkit-scrollbar-track { background: transparent; }
+        #drawer-content::-webkit-scrollbar-thumb { background: #444; border-radius: 2px; }
+        #drawer-tab-btn { position: fixed; top: 50%; right: 0; transform: translateY(-50%); z-index: 199; background: #007acc; border: none; color: #fff; width: 28px; height: 70px; border-radius: 6px 0 0 6px; cursor: pointer; font-size: 12px; font-weight: bold; transition: all 0.3s ease; display: flex; align-items: center; justify-content: center; writing-mode: vertical-rl; letter-spacing: 3px; opacity: 1; pointer-events: auto; }
+        #drawer-tab-btn:hover { background: #0098ff; }
+        #drawer-tab-btn.drawer-open { right: 400px; opacity: 0; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <div id="welcome-page">
+        <h1>数字化装配 3D 点云智能调参监控平台</h1>
+        <button id="start-engine-btn" class="start-btn" onclick="enterWorkspace()">进入调参工作区 ➔</button>
+    </div>
+
+    <div id="right-drawer">
+        <div id="drawer-resize-handle"></div>
+        <div id="drawer-header">
+            <span>📋 说明书 / 日志</span>
+            <button id="drawer-close-btn" onclick="closeDrawer()">✕</button>
+        </div>
+        <div id="drawer-content">
+            <p style="color:#666; font-style:italic;">等待加载说明书...</p>
+        </div>
+    </div>
+
+    <button id="drawer-tab-btn" onclick="openDrawer()">说 明 书</button>
+
+    <div id="workspace">
+        <div id="step-navbar"></div>
+        <div id="main-container">
+            <div id="left-panel">
+                <iframe id="controls-iframe" src="about:blank"></iframe>
+                <div id="next-step-container">
+                    <div class="point-size-controller">
+                        <span id="size-level-label" class="size-value-display">点云显示尺寸: 3档</span>
+                        <div class="size-btn-group">
+                            <button class="size-btn" onclick="changePointSize(-1)">-</button>
+                            <button class="size-btn" onclick="changePointSize(1)">+</button>
+                        </div>
+                    </div>
+                    <button id="global-next-btn" class="next-btn" disabled>请先执行当前阶段调参</button>
+                </div>
+            </div>
+            
+            <div id="right-viewer">
+                <div id="step1-container" class="nb-cell">
+                    <div class="nb-cell-header">
+                        <span class="nb-cell-prompt">In [1]</span>
+                        <span style="color:#ccc; font-weight:500;">原始工业点云主视窗</span>
+                        <span id="step1-count-badge" style="font-size:10px; color:#666; margin-left:8px;">等待加载...</span>
+                    </div>
+                    <div id="step1-panel" class="nb-cell-output"></div>
+                    <div class="nb-cell-status"><span>PLY 点云加载</span><span id="step1-status-badge">-</span></div>
+                </div>
+
+                <div id="flow-down-arrow-node" class="flow-down-arrow">▼</div>
+
+                <div id="step2-container">
+                    <div id="cell-plane" class="nb-cell">
+                        <div class="nb-cell-header"><span class="nb-cell-prompt">In [2a]</span><span style="color:#aaa;">RANSAC 提取：桌面底座平面</span></div>
+                        <div id="step2-plane-panel" class="nb-cell-output"></div>
+                    </div>
+                    <div id="cell-object" class="nb-cell">
+                        <div class="nb-cell-header"><span class="nb-cell-prompt">In [2b]</span><span style="color:#fff;">过滤剩余：目标悬浮零件</span></div>
+                        <div id="step2-object-panel" class="nb-cell-output"></div>
+                    </div>
+                </div>
+
+                <div id="wb-slot-2" style="display:none;"></div>
+                <div id="wb-slot-3" style="width:100%;"></div>
+                
+                <div id="step4-container">
+                    <div id="step3-wrapper"></div>
+                    <div id="step4-panels"></div>
+                </div>
+
+                <div id="wb-slot-4" style="width:100%; flex: 1;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script type="importmap">
+        { "imports": { "three": "./node_modules/three/build/three.module.js", "three/addons/": "./node_modules/three/examples/jsm/" } }
+    </script>
+
+    <script>
+        const { ipcRenderer } = require('electron');
+        window.electronIpc = ipcRenderer;
+        window.nodeRequire = require; 
+        window.process = require('process');
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        let currentStepIndex = 0;   
+        let maxAllowedStep = 0;     
+        let maxVisitedStep = 0;
+        let currentSizeLevel = 3;
+        const mapLevelToPointSize = (level) => level * 0.005;
+        let step1Engine = null;
+        const allActiveEngines = [];
+
+        const stepConfigurations = [
+            { label: "1", text: "载入原始点云", fileName: "step1.html" },
+            { label: "2", text: "RANSAC 平面过滤", fileName: "step2.html" },
+            { label: "3", text: "DBSCAN 实例分割", fileName: "step3.html" },
+            { label: "4", text: "点云数据预处理", fileName: "step4.html" },
+            { label: "5", text: "点云图片匹配", fileName: "step5.html" }
+        ];
+
+        const stepEngines = { 2: null, 3: null, 4: null };
+        let step3CurrentIndex = 0;
+        let step3PartList = [];
+        let step3CurrentEngine = null;
+        let step4AllPartsData = [];
+        let step4Engines = [];
+
+        window._manualPartsImages = [];
+        window._manualStepImages = [];
+
+        let step5MatchResults = null;
+
+        let step5PointCloudEngine = null;
+        let step5PanoramaEngine = null; 
+        let step5Meshes = []; 
+
+        // 🌟 提取字符串中的数字
+        function extractNumber(str) {
+            const match = String(str).match(/\d+/);
+            return match ? parseInt(match[0]) : null;
+        }
+
+        function getViewer() { return document.getElementById('right-viewer'); }
+        function getWbSlot(stepId) { return document.getElementById(`wb-slot-${stepId}`); }
+
+        function scrollToElement(el) {
+            if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200);
+        }
+
+        window.openDrawer = function() {
+            document.getElementById('right-drawer').classList.add('open');
+            document.getElementById('drawer-tab-btn').classList.add('drawer-open');
+        };
+        window.closeDrawer = function() {
+            document.getElementById('right-drawer').classList.remove('open');
+            document.getElementById('drawer-tab-btn').classList.remove('drawer-open');
+        };
+
+        (function() {
+            const drawer = document.getElementById('right-drawer');
+            const handle = document.getElementById('drawer-resize-handle');
+            let isResizing = false, startX, startWidth;
+            handle.addEventListener('mousedown', (e) => { isResizing = true; startX = e.clientX; startWidth = drawer.offsetWidth; document.body.style.cursor = 'ew-resize'; document.body.style.userSelect = 'none'; e.preventDefault(); });
+            document.addEventListener('mousemove', (e) => { if (!isResizing) return; let newWidth = startWidth + (startX - e.clientX); if (newWidth < 280) newWidth = 280; if (newWidth > 600) newWidth = 600; drawer.style.width = newWidth + 'px'; });
+            document.addEventListener('mouseup', () => { if (isResizing) { isResizing = false; document.body.style.cursor = ''; document.body.style.userSelect = ''; } });
+        })();
+
+        function getMdViewerIframe() { return document.getElementById('md-viewer-iframe'); }
+        function highlightManualHeading(keyword) {
+            const iframe = getMdViewerIframe();
+            if (iframe && iframe.contentWindow) iframe.contentWindow.postMessage({ type: 'highlight-heading', keyword: keyword }, '*');
+        }
+        function clearManualHighlight() {
+            const iframe = getMdViewerIframe();
+            if (iframe && iframe.contentWindow) iframe.contentWindow.postMessage({ type: 'clear-highlight' }, '*');
+        }
+
+        // ==================================================================
+        //  第5步 - 阶段A：全景拼接大图
+        // ==================================================================
+
+        function showStep5Panorama() {
+            const slot4 = getWbSlot(4);
+            if (!slot4) return;
+
+            if (!step3PartList || step3PartList.length === 0) {
+                console.warn("⚠️ [Main] step3PartList 为空，注入测试点云数据...");
+                step3PartList = [];
+                for(let i=0; i<5; i++) {
+                    let fakeData = [];
+                    for(let j=0; j<500; j++) fakeData.push(Math.random()*2-1, Math.random()*2-1, Math.random()*2-1, 0.3, 0.6, 1.0);
+                    step3PartList.push(fakeData);
+                }
+            }
+
+            cleanupAllStepEngines();
+            let totalPoints = 0;
+            step3PartList.forEach(part => { totalPoints += part.length; });
+            
+            slot4.innerHTML = `
+                <div id="step5-panorama-container" class="nb-cell" style="width: 100%; height: calc(100vh - 170px); flex-shrink: 0;">
+                    <div class="nb-cell-header">
+                        <span class="nb-cell-prompt">In [5]</span>
+                        <span style="color:#ccc; font-weight:500;">多零件拼接全景视图（原始颜色）</span>
+                        <span style="font-size:10px; color:#888; margin-left:auto;">${step3PartList.length} 个零件 | ${totalPoints} 点</span>
+                    </div>
+                    <div id="step5-panorama-output" class="nb-cell-output" style="flex:1; height:100%;"></div>
+                    <div class="nb-cell-status">
+                        <span>DBSCAN 分割零件拼接</span>
+                        <span style="color:#aaa;">保留原始颜色 | 等待执行比对...</span>
+                    </div>
+                </div>
+            `;
+            
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                renderStep5PanoramaEngine();
+                scrollToElement(document.getElementById('step5-panorama-container'));
+            }));
+        }
+
+        function renderStep5PanoramaEngine() {
+            const panel = document.getElementById('step5-panorama-output');
+            if (!panel || !step3PartList || step3PartList.length === 0) return;
+            
+            if (step5PanoramaEngine) { destroyEngine(step5PanoramaEngine); step5PanoramaEngine = null; }
+            panel.innerHTML = '';
+            
+            const engine = createEmptyScene(panel, true);
+            if (!engine) return;
+            
+            const group = new THREE.Group();
+            step3PartList.forEach((partPoints) => {
+                const positions = [], colors = [];
+                if (typeof partPoints[0] === 'number') {
+                    const sl = partPoints.length - (partPoints.length % 6);
+                    for (let i = 0; i < sl; i += 6) {
+                        if (Number.isNaN(partPoints[i])) continue;
+                        positions.push(partPoints[i], partPoints[i+1], partPoints[i+2]);
+                        colors.push(partPoints[i+3] !== undefined && partPoints[i+3] <= 1.0 ? partPoints[i+3] : 0.3, partPoints[i+4] !== undefined ? partPoints[i+4] : 0.6, partPoints[i+5] !== undefined ? partPoints[i+5] : 1.0);
+                    }
+                } else if (Array.isArray(partPoints[0])) {
+                    for (const node of partPoints) {
+                        if (!node || Number.isNaN(node[0])) continue;
+                        positions.push(node[0], node[1], node[2]);
+                        colors.push(node.length >= 6 && node[3] <= 1.0 ? node[3] : 0.3, node[4] !== undefined ? node[4] : 0.6, node[5] !== undefined ? node[5] : 1.0);
+                    }
+                }
+                if (positions.length === 0) return;
+                const geom = new THREE.BufferGeometry();
+                geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+                geom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), 3));
+                const mat = new THREE.PointsMaterial({ size: mapLevelToPointSize(currentSizeLevel), vertexColors: true, transparent: true, opacity: 0.9, sizeAttenuation: true, toneMapped: false });
+                const mesh = new THREE.Points(geom, mat);
+                group.add(mesh);
+            });
+            engine.scene.add(group);
+            engine.mesh = group; 
+            
+            const box = new THREE.Box3().setFromObject(group);
+            if (!box.isEmpty()) {
+                const center = new THREE.Vector3(); box.getCenter(center);
+                engine.controls.target.copy(center);
+                const size = box.getSize(new THREE.Vector3()).length();
+                engine.camera.position.set(center.x, center.y, center.z + size * 0.8);
+                engine.controls.update();
+            }
+            allActiveEngines.push(engine);
+            step5PanoramaEngine = engine;
+        }
+
+        // ==================================================================
+        //  第5步 - 阶段B：左侧80%全景 + 右侧20%图纸库
+        // ==================================================================
+
+        function showStep5DualView() {
+            const slot4 = getWbSlot(4);
+            if (!slot4) return;
+
+            if (!step3PartList || step3PartList.length === 0) {
+                console.warn("⚠️ [Main] step3PartList 为空，注入测试点云数据...");
+                step3PartList = [];
+                for(let i=0; i<5; i++) {
+                    let fakeData = [];
+                    for(let j=0; j<500; j++) fakeData.push(Math.random()*2-1, Math.random()*2-1, Math.random()*2-1, 0.3, 0.6, 1.0);
+                    step3PartList.push(fakeData);
+                }
+            }
+
+            cleanupAllStepEngines();
+            step5Meshes = []; 
+            
+            slot4.innerHTML = `
+                <div style="display:flex; flex-direction:row; gap:16px; width:100%; height: calc(100vh - 150px);">
+                    <div id="step5-left-cell" class="nb-cell" style="flex: 4; display:flex; flex-direction:column; height:100%; overflow:hidden;">
+                        <div class="nb-cell-header">
+                            <span class="nb-cell-prompt">In [5a]</span>
+                            <span style="color:#4fc3f7;">🔵 全局点云视图 (80% 宽度)</span>
+                            <span id="step5-point-count" style="font-size:10px;color:#666; margin-left:auto;">${step3PartList.reduce((a,b)=>a+b.length, 0)} 总点数</span>
+                        </div>
+                        <div id="step5-pointcloud-output" class="nb-cell-output" style="flex:1; width:100%; background:#000;"></div>
+                        <div class="nb-cell-status">
+                            <span>DBSCAN 实例分割</span>
+                            <span style="color:#28a745;">● 当前高亮: <span id="step5-current-highlight">全部零件</span></span>
+                        </div>
+                    </div>
+                    <div id="step5-right-cell" class="nb-cell" style="flex: 1; display:flex; flex-direction:column; height:100%; min-width: 180px; overflow:hidden;">
+                        <div class="nb-cell-header">
+                            <span class="nb-cell-prompt">In [5b]</span>
+                            <span style="color:#4fc3f7;">📷 零件图纸库</span>
+                            <span style="font-size:10px;color:#666; margin-left:auto;">${window._manualPartsImages.length} 项</span>
+                        </div>
+                        <div id="step5-image-buttons-container" style="flex:1; display:flex; flex-direction:column; gap:10px; padding:12px; overflow-y:auto; background:#1a1a1a;">
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            requestAnimationFrame(() => {
+                initStep5PanoramaView();
+                renderStep5ImageButtons();
+                resetStep5Highlight();
+            });
+        }
+
+        function initStep5PanoramaView() {
+            const panel = document.getElementById('step5-pointcloud-output');
+            if (!panel) return;
+            
+            if (step5PointCloudEngine) { destroyEngine(step5PointCloudEngine); step5PointCloudEngine = null; }
+            panel.innerHTML = '';
+            
+            const engine = createEmptyScene(panel, true);
+            if (!engine) return;
+            
+            const group = new THREE.Group();
+            step5Meshes = []; 
+            
+            step3PartList.forEach((partPoints) => {
+                const positions = [], colors = [];
+                if (typeof partPoints[0] === 'number') {
+                    const sl = partPoints.length - (partPoints.length % 6);
+                    for (let i = 0; i < sl; i += 6) {
+                        if (Number.isNaN(partPoints[i])) continue;
+                        positions.push(partPoints[i], partPoints[i+1], partPoints[i+2]);
+                        colors.push(partPoints[i+3] !== undefined && partPoints[i+3] <= 1.0 ? partPoints[i+3] : 0.3, partPoints[i+4] !== undefined ? partPoints[i+4] : 0.6, partPoints[i+5] !== undefined ? partPoints[i+5] : 1.0);
+                    }
+                } else if (Array.isArray(partPoints[0])) {
+                    for (const node of partPoints) {
+                        if (!node || Number.isNaN(node[0])) continue;
+                        positions.push(node[0], node[1], node[2]);
+                        colors.push(node.length >= 6 && node[3] <= 1.0 ? node[3] : 0.3, node[4] !== undefined ? node[4] : 0.6, node[5] !== undefined ? node[5] : 1.0);
+                    }
+                }
+                if (positions.length === 0) return;
+                
+                const geom = new THREE.BufferGeometry();
+                geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+                geom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), 3));
+                
+                const mat = new THREE.PointsMaterial({ 
+                    size: mapLevelToPointSize(currentSizeLevel), 
+                    vertexColors: true, 
+                    transparent: true, 
+                    opacity: 0.9,
+                    sizeAttenuation: true, 
+                    toneMapped: false 
+                });
+                const mesh = new THREE.Points(geom, mat);
+                group.add(mesh);
+                step5Meshes.push(mesh); 
+            });
+            
+            engine.scene.add(group);
+            engine.mesh = group;
+            
+            const box = new THREE.Box3().setFromObject(group);
+            if (!box.isEmpty()) {
+                const center = new THREE.Vector3(); box.getCenter(center);
+                engine.controls.target.copy(center);
+                const size = box.getSize(new THREE.Vector3()).length();
+                engine.camera.position.set(center.x, center.y, center.z + size * 0.8);
+                engine.controls.update();
+            }
+            allActiveEngines.push(engine);
+            step5PointCloudEngine = engine;
+        }
+
+        function resetStep5Highlight() {
+            if (!step5Meshes || step5Meshes.length === 0) return;
+            
+            step5Meshes.forEach((mesh) => {
+                mesh.material.opacity = 0.9;
+                mesh.material.size = mapLevelToPointSize(currentSizeLevel);
+                mesh.material.needsUpdate = true;
+            });
+            
+            const highlightEl = document.getElementById('step5-current-highlight');
+            if (highlightEl) {
+                highlightEl.textContent = '全部零件';
+            }
+            
+            const container = document.getElementById('step5-image-buttons-container');
+            if (container) {
+                container.querySelectorAll('.part-img-btn').forEach(b => {
+                    b.classList.remove('active');
+                });
+            }
+        }
+
+        // 🌟 用数字 key 做匹配
+        function renderStep5ImageButtons() {
+            const container = document.getElementById('step5-image-buttons-container');
+            if (!container) return;
+
+            const partsImages = window._manualPartsImages || [];
+            
+            if (partsImages.length === 0) {
+                container.innerHTML = '<div style="color:#888; padding:20px; width:100%; text-align:center;">未提取到零件图片</div>';
+                return;
+            }
+
+            // 🌟 用数字构建 matchMap: { 0: {pc_idx: 1, score: 0.94}, 1: {...}, ... }
+            const matchMap = {};
+            if (step5MatchResults) {
+                Object.entries(step5MatchResults).forEach(([partId, matches]) => {
+                    if (Array.isArray(matches) && matches.length > 0) {
+                        const num = extractNumber(partId);
+                        if (num !== null) {
+                            matchMap[num] = {
+                                pc_idx: matches[0].pc_id,
+                                score: matches[0].score
+                            };
+                        }
+                    }
+                });
+            }
+
+            console.log("🔍 matchMap (数字key):", JSON.stringify(Object.keys(matchMap)));
+            console.log("🔍 _manualPartsImages:", partsImages.map(p => ({ partId: p.partId, num: extractNumber(p.partId) })));
+
+            let html = '';
+            partsImages.forEach((part, index) => {
+                const partNum = extractNumber(part.partId);
+                const matchInfo = (partNum !== null) ? matchMap[partNum] : null;
+                
+                console.log(`🔍 按钮 ${index}: partId="${part.partId}" → num=${partNum}, matchInfo=`, matchInfo);
+                
+                const matchedClass = matchInfo ? ' matched' : '';
+                // 删掉 matchedClass，按钮初始都是默认样式
+                const titleText = matchInfo 
+                    ? `✅ 已匹配: pc_id=${matchInfo.pc_idx} | Score: ${matchInfo.score.toFixed(4)}` 
+                    : `点击高亮零件 ${index + 1}: ${part.partId} (未匹配)`;
+
+                html += `
+                    <button class="part-img-btn" data-index="${index}" data-part-num="${partNum}" title="${titleText}">
+                        <img src="${part.imgSrc}" alt="${part.partId}" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🖼️</text></svg>'" />
+                        <span>${part.partId}${matchInfo ? ' ✅' : ''}</span>
+                    </button>
+                `;
+            });
+            container.innerHTML = html;
+
+            container.querySelectorAll('.part-img-btn').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    const idx = parseInt(this.getAttribute('data-index'));
+                    const partNum = parseInt(this.getAttribute('data-part-num'));
+                    
+                    // 🔧 获取该图片匹配的所有点云 ID
+                    const matchedPcIds = getMatchedPcIdsForPart(partNum);
+                    
+                    if (this.classList.contains('active')) {
+                        // 取消选中 → 恢复全部
+                        this.classList.remove('active');
+                        resetStep5Highlight();
+                    } else {
+                        // 选中
+                        container.querySelectorAll('.part-img-btn').forEach(b => b.classList.remove('active'));
+                        this.classList.add('active');
+                        
+                        if (matchedPcIds.length === 0) {
+                            // 未匹配 → 全暗
+                            darkenAllParts();
+                            updateHighlightLabel('无匹配零件');
+                        } else {
+                            // 高亮所有匹配的点云
+                            highlightMultipleParts(matchedPcIds);
+                            const labelText = matchedPcIds.length === 1 
+                                ? `零件 ${matchedPcIds[0] + 1}`
+                                : `零件 ${matchedPcIds.map(i => i + 1).join(', ')}`;
+                            updateHighlightLabel(labelText);
+                        }
+                    }
+                });
+            });
+        }
+
+        function getMatchedPcIdsForPart(partNum) {
+            if (!step5MatchResults || isNaN(partNum)) return [];
+            
+            const pcIds = [];
+            Object.entries(step5MatchResults).forEach(([partId, matches]) => {
+                const num = extractNumber(partId);
+                if (num === partNum && Array.isArray(matches)) {
+                    matches.forEach(m => {
+                        if (m.pc_id !== undefined && !pcIds.includes(m.pc_id)) {
+                            pcIds.push(m.pc_id);
+                        }
+                    });
+                }
+            });
+            return pcIds;
+        }
+
+        // 🌟 全部变暗
+        function darkenAllParts() {
+            if (!step5Meshes || step5Meshes.length === 0) return;
+            step5Meshes.forEach(mesh => {
+                mesh.material.opacity = 0.15;
+                mesh.material.size = mapLevelToPointSize(currentSizeLevel) * 0.8;
+                mesh.material.needsUpdate = true;
+            });
+        }
+
+        // 🌟 高亮多个点云
+        function highlightMultipleParts(indices) {
+            if (!step5Meshes || step5Meshes.length === 0) return;
+            
+            step5Meshes.forEach((mesh, idx) => {
+                if (indices.includes(idx)) {
+                    mesh.material.opacity = 1.0;
+                    mesh.material.size = mapLevelToPointSize(currentSizeLevel) * 1.5;
+                } else {
+                    mesh.material.opacity = 0.15;
+                    mesh.material.size = mapLevelToPointSize(currentSizeLevel) * 0.8;
+                }
+                mesh.material.needsUpdate = true;
+            });
+        }
+
+        // 🌟 更新底部状态栏文字
+        function updateHighlightLabel(text) {
+            const highlightEl = document.getElementById('step5-current-highlight');
+            if (highlightEl) {
+                highlightEl.textContent = text;
+            }
+        }
+
+        function highlightStep5Part(index) {
+            console.log("🎯 highlightStep5Part index:", index, "step5Meshes:", step5Meshes.length);
+            
+            if (!step5Meshes || step5Meshes.length === 0) return;
+            
+            step5Meshes.forEach((mesh, idx) => {
+                if (idx === index) {
+                    mesh.material.opacity = 1.0;
+                    mesh.material.size = mapLevelToPointSize(currentSizeLevel) * 1.5;
+                } else {
+                    mesh.material.opacity = 0.15;
+                    mesh.material.size = mapLevelToPointSize(currentSizeLevel) * 0.8;
+                }
+                mesh.material.needsUpdate = true;
+            });
+            
+            const highlightEl = document.getElementById('step5-current-highlight');
+            if (highlightEl) {
+                let partName = `零件 ${index + 1}`;
+                if (step5MatchResults) {
+                    for (const [pId, matches] of Object.entries(step5MatchResults)) {
+                        if (Array.isArray(matches)) {
+                            const found = matches.find(m => m.pc_id === index);
+                            if (found) {
+                                partName = `${pId} (Score: ${found.score.toFixed(4)})`;
+                                break;
+                            }
+                        }
+                    }
+                }
+                highlightEl.textContent = partName;
+            }
+            
+            unlockNextStepForStep5();
+        }
+
+        function unlockNextStepForStep5() {
+            showReturnHomeButton();
+        }
+
+        function showReturnHomeButton() {
+            const nextBtn = document.getElementById('global-next-btn');
+            if (nextBtn && currentStepIndex === 4) {
+                nextBtn.disabled = false;
+                nextBtn.innerText = '返回首页 ➔';
+                nextBtn.style.background = '#28a745';
+                nextBtn.onclick = () => {
+                    resetWorkspaceState();
+                    document.getElementById('workspace').style.display = 'none';
+                    const welcomePage = document.getElementById('welcome-page');
+                    welcomePage.style.display = 'flex';
+                    welcomePage.style.opacity = 1;
+                    const startBtn = document.getElementById('start-engine-btn');
+                    startBtn.innerText = '进入调参工作区 ➔';
+                    startBtn.disabled = false;
+                };
+            }
+        }
+
+        function resetWorkspaceState() {
+            cleanupAllStepEngines();
+            clearStep5DualView();
+
+            currentStepIndex = 0;
+            maxAllowedStep = 0;
+            maxVisitedStep = 0;
+            step3PartList = [];
+            step3CurrentIndex = 0;
+            step4AllPartsData = [];
+            step4Engines = [];
+            step5MatchResults = null;
+            step5Meshes = [];
+            window._manualPartsImages = [];
+            window._manualStepImages = [];
+
+            const viewer = document.getElementById('right-viewer');
+            if (viewer) {
+                viewer.classList.remove('evolved', 'advanced');
+                viewer.scrollTop = 0;
+            }
+
+            const flowArrow = document.getElementById('flow-down-arrow-node');
+            if (flowArrow) flowArrow.classList.remove('active');
+
+            const step2Container = document.getElementById('step2-container');
+            if (step2Container) {
+                step2Container.classList.remove('active');
+                step2Container.style.display = '';
+                step2Container.style.opacity = '';
+                step2Container.style.height = '';
+                step2Container.style.margin = '';
+                step2Container.style.padding = '';
+            }
+
+            const step4Container = document.getElementById('step4-container');
+            if (step4Container) step4Container.classList.remove('active');
+
+            const step3Wrapper = document.getElementById('step3-wrapper');
+            if (step3Wrapper) step3Wrapper.innerHTML = '';
+            const step4Panels = document.getElementById('step4-panels');
+            if (step4Panels) step4Panels.innerHTML = '';
+
+            const slot3 = getWbSlot(3);
+            if (slot3) slot3.innerHTML = '';
+            const slot4 = getWbSlot(4);
+            if (slot4) slot4.innerHTML = '';
+
+            const planePanel = document.getElementById('step2-plane-panel');
+            if (planePanel) planePanel.innerHTML = '';
+            const objectPanel = document.getElementById('step2-object-panel');
+            if (objectPanel) objectPanel.innerHTML = '';
+
+            document.getElementById('step1-count-badge').textContent = '等待加载...';
+            document.getElementById('step1-status-badge').textContent = '-';
+
+            const nextBtn = document.getElementById('global-next-btn');
+            if (nextBtn) {
+                nextBtn.disabled = true;
+                nextBtn.innerText = '请先执行当前阶段调参';
+                nextBtn.style.background = '';
+                nextBtn.onclick = null;
+            }
+
+            closeDrawer();
+            document.getElementById('drawer-content').innerHTML = '<p style="color:#666; font-style:italic;">等待加载说明书...</p>';
+            const iframe = document.getElementById('controls-iframe');
+            if (iframe) {
+                iframe.onload = null;
+                iframe.src = 'about:blank';
+            }
+        }
+
+        function clearStep5DualView() {
+            const slot4 = getWbSlot(4);
+            if (slot4) slot4.innerHTML = '';
+            if (step5PointCloudEngine) { destroyEngine(step5PointCloudEngine); step5PointCloudEngine = null; }
+            if (step5PanoramaEngine) { destroyEngine(step5PanoramaEngine); step5PanoramaEngine = null; } 
+            step5Meshes = [];
+            // 🌟 不要清 step5MatchResults
+        }
+
+        window.showManualAndParts = function(matchResults) {
+            console.log("🚀 [Main] 切换到 左侧80%全景 + 右侧20%垂直图纸库 模式...");
+            
+            if (matchResults) {
+                step5MatchResults = matchResults;
+                console.log("📊 匹配结果已缓存:", step5MatchResults);
+            }
+            
+            highlightManualHeading('Parts List');
+            
+            const slot4 = document.getElementById('wb-slot-4');
+            if (slot4) slot4.innerHTML = '';
+
+            if (step5PanoramaEngine) {
+                destroyEngine(step5PanoramaEngine);
+                step5PanoramaEngine = null;
+            }
+            
+            setTimeout(() => {
+                showStep5DualView();
+            }, 100);
+        };
+
+        // ==================================================================
+        //  监听消息
+        // ==================================================================
+        window.addEventListener('message', (event) => {
+            const data = event.data || {};
+            if (data.type === 'toc-ready') {
+                if (data.partsImages && data.partsImages.length > 0) window._manualPartsImages = data.partsImages;
+                if (data.stepImages && data.stepImages.length > 0) window._manualStepImages = data.stepImages;
+            }
+            if (data.type === 'step5-match-results') {
+                step5MatchResults = data.matchResults;
+                if (document.getElementById('step5-image-buttons-container')) {
+                    renderStep5ImageButtons();
+                }
+            }
+        });
+
+        function highlightCurrentStepInManual() {
+            setTimeout(() => {
+                const iframe = getMdViewerIframe();
+                if (!iframe || !iframe.contentWindow) return;
+                if (currentStepIndex === 4) highlightManualHeading('Parts List');
+                else clearManualHighlight();
+            }, 300);
+        }
+
+        // ==================================================================
+        //  引擎管理
+        // ==================================================================
+        window.enterWorkspace = async function() {
+            const btn = document.getElementById('start-engine-btn');
+            btn.innerText = "⏳ 正在拉起后台算法常驻引擎..."; btn.disabled = true;
+            try {
+                const res = await window.electronIpc.invoke('connect-backend-engine');
+                if (res.status === "error") { alert("算法引擎初始化失败: " + res.error); btn.innerText = "进入调参工作区 ➔"; btn.disabled = false; return; }
+                document.getElementById('welcome-page').style.opacity = 0;
+                setTimeout(() => {
+                    document.getElementById('welcome-page').style.display = 'none';
+                    document.getElementById('workspace').style.display = 'flex';
+                    initStep1Placeholder(); renderWorkflow(); 
+                }, 400);
+            } catch (err) { alert("网桥断裂: " + err.message); btn.innerText = "进入调参工作区 ➔"; btn.disabled = false; }
+        }
+
+        function createEmptyScene(containerElement, withGrid = false) {
+            const w = containerElement.clientWidth, h = containerElement.clientHeight;
+            const scene = new THREE.Scene(); scene.background = new THREE.Color(0x1a1a1a);
+            const cam = new THREE.PerspectiveCamera(55, (w || 400) / (h || 300), 0.01, 500); cam.position.set(0, 0, 4);
+            const rend = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            rend.setSize(w || 400, h || 300); rend.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            containerElement.appendChild(rend.domElement);
+            const ctrl = new OrbitControls(cam, rend.domElement);
+            ctrl.enableDamping = true; ctrl.dampingFactor = 0.08;
+            if (withGrid) { const grid = new THREE.GridHelper(6, 20, 0x444444, 0x222222); grid.rotation.x = Math.PI / 2; scene.add(grid); }
+            let animFrameId;
+            function animate() { animFrameId = requestAnimationFrame(animate); ctrl.update(); rend.render(scene, cam); }
+            animate();
+            const ro = new ResizeObserver(() => { const cw = containerElement.clientWidth, ch = containerElement.clientHeight; if (cw === 0 || ch === 0) return; cam.aspect = cw / ch; cam.updateProjectionMatrix(); rend.setSize(cw, ch); });
+            ro.observe(containerElement);
+            return { scene, camera: cam, renderer: rend, controls: ctrl, resizeObserver: ro, animFrameId, mesh: null };
+        }
+
+        function initStep1Placeholder() {
+            const panel = document.getElementById('step1-panel'); if (!panel) return;
+            if (step1Engine) { destroyEngine(step1Engine); step1Engine = null; }
+            step1Engine = createEmptyScene(panel, true);
+        }
+
+        function createSubViewportEngine(containerElement, pointsArray, defaultColor, withGrid = false, cameraDistance = 3.5) {
+            if (!containerElement || !pointsArray || pointsArray.length === 0) return null;
+            const engine = createEmptyScene(containerElement, withGrid); if (!engine) return null;
+            const positions = [], colors = [];
+            const pc = (r,g,b) => (r>1||g>1||b>1) ? [r/255,g/255,b/255] : [Math.max(0,r),Math.max(0,g),Math.max(0,b)];
+            if (typeof pointsArray[0] === 'number') {
+                const sl = pointsArray.length - (pointsArray.length % 6);
+                for (let i = 0; i < sl; i += 6) {
+                    if (Number.isNaN(pointsArray[i])) continue;
+                    positions.push(pointsArray[i], pointsArray[i+1], pointsArray[i+2]);
+                    const nc = (pointsArray[i+3] !== undefined && pointsArray[i+3] <= 1.0) ? pc(pointsArray[i+3], pointsArray[i+4], pointsArray[i+5]) : defaultColor;
+                    colors.push(nc[0], nc[1], nc[2]);
+                }
+            } else if (Array.isArray(pointsArray[0])) {
+                for (const node of pointsArray) {
+                    if (!node || Number.isNaN(node[0])) continue;
+                    positions.push(node[0], node[1], node[2]);
+                    const nc = (node.length >= 6 && node[3] <= 1.0) ? pc(node[3], node[4], node[5]) : defaultColor;
+                    colors.push(nc[0], nc[1], nc[2]);
+                }
+            }
+            if (positions.length === 0) { engine.renderer.dispose(); engine.renderer.domElement.remove(); return null; }
+            const geom = new THREE.BufferGeometry();
+            geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+            geom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), 3));
+            geom.computeBoundingBox();
+            const mat = new THREE.PointsMaterial({ size: mapLevelToPointSize(currentSizeLevel), vertexColors: true, transparent: true, opacity: 0.85, sizeAttenuation: true, toneMapped: false });
+            const pointCloud = new THREE.Points(geom, mat); engine.scene.add(pointCloud); engine.mesh = pointCloud;
+            if (geom.boundingBox) {
+                const center = new THREE.Vector3(); geom.boundingBox.getCenter(center);
+                engine.controls.target.copy(center); engine.camera.position.set(center.x, center.y, center.z + cameraDistance); engine.controls.update();
+            }
+            allActiveEngines.push(engine); return engine;
+        }
+
+        function destroyEngine(engine) {
+            if (!engine) return;
+            const idx = allActiveEngines.indexOf(engine); if (idx >= 0) allActiveEngines.splice(idx, 1);
+            if (engine.resizeObserver) engine.resizeObserver.disconnect();
+            if (engine.animFrameId) cancelAnimationFrame(engine.animFrameId);
+            if (engine.mesh) {
+                if (engine.mesh.isGroup) {
+                    engine.mesh.traverse((child) => {
+                        if (child.geometry) child.geometry.dispose();
+                        if (child.material) { if (Array.isArray(child.material)) child.material.forEach(m => m.dispose()); else child.material.dispose(); }
+                    });
+                } else {
+                    if (engine.mesh.geometry) engine.mesh.geometry.dispose();
+                    if (engine.mesh.material) engine.mesh.material.dispose();
+                }
+            }
+            if (engine.renderer) { engine.renderer.dispose(); if (engine.renderer.domElement && engine.renderer.domElement.parentNode) { engine.renderer.domElement.remove(); } }
+        }
+
+        function cleanupEngines(engines) { if (!engines) return; const list = Array.isArray(engines) ? engines : [engines]; list.forEach(e => { if (e) destroyEngine(e); }); }
+
+        // 🌟 修复：不清 step5MatchResults
+        function cleanupAllStepEngines() {
+            if (step1Engine) { destroyEngine(step1Engine); step1Engine = null; }
+            if (stepEngines[2] && Array.isArray(stepEngines[2])) { cleanupEngines(stepEngines[2]); stepEngines[2] = null; }
+            if (step3CurrentEngine) { destroyEngine(step3CurrentEngine); step3CurrentEngine = null; }
+            if (stepEngines[3]) { cleanupEngines(stepEngines[3]); stepEngines[3] = null; }
+            step4Engines.forEach(e => { if (e) destroyEngine(e); }); step4Engines = [];
+            if (stepEngines[4]) { cleanupEngines(stepEngines[4]); stepEngines[4] = null; }
+            if (step5PointCloudEngine) { destroyEngine(step5PointCloudEngine); step5PointCloudEngine = null; }
+            if (step5PanoramaEngine) { destroyEngine(step5PanoramaEngine); step5PanoramaEngine = null; }
+            step5Meshes = [];
+            // 🌟 不再清 step5MatchResults
+        }
+
+        function clearDynamicStepDom() {
+            document.getElementById('flow-down-arrow-node').classList.remove('active');
+
+            const step2Container = document.getElementById('step2-container');
+            if (step2Container) {
+                step2Container.classList.remove('active');
+                step2Container.style.display = '';
+                step2Container.style.opacity = '';
+                step2Container.style.height = '';
+                step2Container.style.margin = '';
+                step2Container.style.padding = '';
+            }
+
+            const planePanel = document.getElementById('step2-plane-panel');
+            if (planePanel) planePanel.innerHTML = '';
+            const objectPanel = document.getElementById('step2-object-panel');
+            if (objectPanel) objectPanel.innerHTML = '';
+
+            const step4Container = document.getElementById('step4-container');
+            if (step4Container) step4Container.classList.remove('active');
+
+            const step3Wrapper = document.getElementById('step3-wrapper');
+            if (step3Wrapper) step3Wrapper.innerHTML = '';
+            const step4Panels = document.getElementById('step4-panels');
+            if (step4Panels) step4Panels.innerHTML = '';
+
+            const slot3 = getWbSlot(3);
+            if (slot3) slot3.innerHTML = '';
+            const slot4 = getWbSlot(4);
+            if (slot4) slot4.innerHTML = '';
+        }
+
+        function clearFrontendStepStateAfter(stepNumber) {
+            if (stepNumber < 3) {
+                step3PartList = [];
+                step3CurrentIndex = 0;
+            }
+            if (stepNumber < 4) step4AllPartsData = [];
+            if (stepNumber < 5) {
+                step5MatchResults = null;
+                step5Meshes = [];
+            }
+        }
+
+        function clearRenderedStepsAfter(stepNumber) {
+            if (stepNumber < 2) {
+                const step2Container = document.getElementById('step2-container');
+                if (step2Container) {
+                    step2Container.classList.remove('active');
+                    step2Container.style.display = '';
+                }
+                const planePanel = document.getElementById('step2-plane-panel');
+                if (planePanel) planePanel.innerHTML = '';
+                const objectPanel = document.getElementById('step2-object-panel');
+                if (objectPanel) objectPanel.innerHTML = '';
+                cleanupEngines(stepEngines[2]);
+                stepEngines[2] = null;
+            }
+
+            if (stepNumber < 3) {
+                const slot3 = getWbSlot(3);
+                if (slot3) slot3.innerHTML = '';
+                if (step3CurrentEngine) {
+                    destroyEngine(step3CurrentEngine);
+                    step3CurrentEngine = null;
+                }
+                if (stepEngines[3]) {
+                    cleanupEngines(stepEngines[3]);
+                    stepEngines[3] = null;
+                }
+            }
+
+            if (stepNumber < 4) {
+                const step4Container = document.getElementById('step4-container');
+                if (step4Container) step4Container.classList.remove('active');
+                const step3Wrapper = document.getElementById('step3-wrapper');
+                if (step3Wrapper) step3Wrapper.innerHTML = '';
+                const step4Panels = document.getElementById('step4-panels');
+                if (step4Panels) step4Panels.innerHTML = '';
+                step4Engines.forEach(e => { if (e) destroyEngine(e); });
+                step4Engines = [];
+                stepEngines[4] = null;
+            }
+
+            if (stepNumber < 5) {
+                clearStep5DualView();
+            }
+        }
+
+        window.beginStepExecution = function() {
+            maxAllowedStep = currentStepIndex;
+            maxVisitedStep = currentStepIndex;
+            clearFrontendStepStateAfter(currentStepIndex + 1);
+            clearRenderedStepsAfter(currentStepIndex + 1);
+            renderWorkflow();
+        };
+
+        async function requestStepPreview(stepId, subChannel = 0, pcIdx = 0) {
+            return await window.electronIpc.invoke('request-step-points', {
+                stepId,
+                renderParams: { sub_channel: subChannel, pc_idx: pcIdx }
+            });
+        }
+
+        async function loadStep1PointsFromBackend() {
+            const response = await requestStepPreview(1, 0, 0);
+            return response.render_points || [];
+        }
+
+        async function loadStep2ViewsFromBackend() {
+            const [planeResponse, objectResponse] = await Promise.all([
+                requestStepPreview(2, 1, 0),
+                requestStepPreview(2, 0, 0)
+            ]);
+
+            return {
+                planePoints: planeResponse.render_points || [],
+                objectPoints: objectResponse.render_points || []
+            };
+        }
+
+        async function loadStep3PartsFromBackend() {
+            const allResponse = await requestStepPreview(3, 0, 0);
+            const partCount = allResponse.step_data?.clusters_found || 0;
+            const partPointsList = [];
+
+            for (let i = 0; i < partCount; i++) {
+                const partResp = await requestStepPreview(3, i + 1, 0);
+                partPointsList.push(partResp.render_points || []);
+            }
+
+            return {
+                allPoints: allResponse.render_points || [],
+                partPointsList
+            };
+        }
+
+        async function loadStep4PartsFromBackend(partCount) {
+            const allPartsData = [];
+
+            for (let pcIdx = 0; pcIdx < partCount; pcIdx++) {
+                const rawResp = await requestStepPreview(4, 0, pcIdx);
+                const stages = [];
+
+                for (let s = 1; s <= 4; s++) {
+                    const stageResp = await requestStepPreview(4, s, pcIdx);
+                    stages.push(stageResp.render_points || []);
+                }
+
+                allPartsData.push({
+                    raw: rawResp.render_points || [],
+                    stages
+                });
+            }
+
+            return allPartsData;
+        }
+
+        async function restoreCompletedStep(stepIndex) {
+            cleanupAllStepEngines();
+            clearDynamicStepDom();
+            currentStepIndex = stepIndex;
+
+            try {
+                if (stepIndex === 4) {
+                    const step3Data = await loadStep3PartsFromBackend();
+                    step3PartList = step3Data.partPointsList;
+                    const matchResponse = await requestStepPreview(5, 0, 0);
+                    renderWorkflow();
+                    showManualAndParts(matchResponse.step_data || null);
+                    return;
+                }
+
+                renderWorkflow();
+
+                if (stepIndex === 0) {
+                    const step1Points = await loadStep1PointsFromBackend();
+                    window.renderStep1View(step1Points);
+                    return;
+                }
+
+                if (stepIndex === 1) {
+                    const [step1Points, step2Data] = await Promise.all([
+                        loadStep1PointsFromBackend(),
+                        loadStep2ViewsFromBackend()
+                    ]);
+                    window.renderStep1View(step1Points);
+                    window.renderStep2DualView(step2Data.planePoints, step2Data.objectPoints);
+                    return;
+                }
+
+                if (stepIndex === 2) {
+                    const [step2Data, step3Data] = await Promise.all([
+                        loadStep2ViewsFromBackend(),
+                        loadStep3PartsFromBackend()
+                    ]);
+                    window.renderStep2DualView(step2Data.planePoints, step2Data.objectPoints);
+                    window.renderStep3MultiView(step3Data.allPoints, step3Data.partPointsList);
+                    return;
+                }
+
+                if (stepIndex === 3) {
+                    const step3Data = await loadStep3PartsFromBackend();
+                    window.renderStep3MultiView(step3Data.allPoints, step3Data.partPointsList);
+                    const step4Parts = await loadStep4PartsFromBackend(step3Data.partPointsList.length);
+                    window.renderStep4MultiView(null, step4Parts);
+                    return;
+                }
+
+            } catch (err) {
+                console.error('回退预览加载失败:', err);
+                alert(`回退预览加载失败: ${err.message}`);
+            }
+        }
+
+        window.renderStep1View = function(pointsArray, manualPath) {
+            const count = pointsArray ? Math.floor(pointsArray.length / 6) : 0;
+            document.getElementById('step1-count-badge').textContent = `${count} 点`;
+            document.getElementById('step1-status-badge').textContent = `${count} 个顶点`;
+            const panel = document.getElementById('step1-panel'); if (!panel) return;
+            if (step1Engine) { destroyEngine(step1Engine); step1Engine = null; }
+            panel.innerHTML = '';
+            if (pointsArray && pointsArray.length > 0) step1Engine = createSubViewportEngine(panel, pointsArray, [0.3, 0.6, 1.0], true, 3.5);
+            else initStep1Placeholder();
+            scrollToElement(document.getElementById('step1-container'));
+            if (manualPath) {
+                const drawerContent = document.getElementById('drawer-content');
+                drawerContent.innerHTML = `<iframe id="md-viewer-iframe" src="./md-viewer.html?md=${encodeURIComponent(manualPath)}" style="width:100%; height:100%; border:none; background:transparent;"></iframe>`;
+            }
+        };
+
+        window.renderStep2DualView = function(planePoints, objectPoints) {
+            cleanupEngines(stepEngines[2]); stepEngines[2] = null;
+            document.getElementById('flow-down-arrow-node').classList.add('active');
+            const step2Container = document.getElementById('step2-container');
+            step2Container.style.display = '';
+            step2Container.classList.add('active');
+            const pp = document.getElementById('step2-plane-panel'); const op = document.getElementById('step2-object-panel');
+            if(pp) pp.innerHTML = ''; if(op) op.innerHTML = '';
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                stepEngines[2] = [
+                    pp && planePoints && planePoints.length > 0 ? createSubViewportEngine(pp, planePoints, [0.3, 0.6, 1.0], true, 3.5) : null,
+                    op && objectPoints && objectPoints.length > 0 ? createSubViewportEngine(op, objectPoints, [1.0, 0.42, 0.2], true, 3.5) : null
+                ];
+                scrollToElement(document.getElementById('step2-container'));
+            }));
+        };
+
+        function renderStep3CurrentPart() {
+            const panel = document.getElementById('step3-main-output'); if (!panel || !step3PartList[step3CurrentIndex]) return;
+            if (step3CurrentEngine) { destroyEngine(step3CurrentEngine); step3CurrentEngine = null; }
+            panel.innerHTML = '';
+            const total = step3PartList.length; const idx = step3CurrentIndex;
+            document.getElementById('step3-current-num').textContent = idx + 1;
+            document.getElementById('step3-point-count').textContent = `${step3PartList[idx].length} 点`;
+            document.getElementById('step3-part-label').textContent = `零件 ${idx + 1} / ${total}`;
+            document.getElementById('step3-prev-btn').disabled = idx === 0;
+            document.getElementById('step3-next-btn').disabled = idx === total - 1;
+            requestAnimationFrame(() => {
+                step3CurrentEngine = createSubViewportEngine(panel, step3PartList[idx], [0.4, 0.9, 0.4], false, 2.5);
+                if (step3CurrentEngine) stepEngines[3] = [step3CurrentEngine];
+                if (currentStepIndex >= 3 && step4AllPartsData.length > 0) renderStep4Panels();
+            });
+        }
+
+        function renderStep4Panels() {
+            step4Engines.forEach(e => { if (e) destroyEngine(e); }); step4Engines = [];
+            const idx = step3CurrentIndex; if (!step4AllPartsData || idx >= step4AllPartsData.length) return;
+            const currentPartData = step4AllPartsData[idx]; if (!currentPartData) return;
+            const stg = currentPartData.stages; const sn = ['超点池化','FPFH 特征','ISS 关键点','质心聚合'];
+            for (let s = 0; s < 4; s++) {
+                const panel = document.getElementById(`step4-panel-${s + 1}`); const countEl = document.getElementById(`step4-count-${s + 1}`);
+                if (stg[s] && stg[s].length > 0) {
+                    if (panel) panel.innerHTML = ''; if (countEl) countEl.textContent = `${stg[s].length} 点`;
+                    if (panel) { const engine = createSubViewportEngine(panel, stg[s], [1, 1, 1], false, 2.5); if (engine) step4Engines.push(engine); }
+                } else {
+                    if (panel) panel.innerHTML = '<div style="color:#555;display:flex;align-items:center;justify-content:center;height:100%;font-size:12px;">无数据</div>';
+                    if (countEl) countEl.textContent = '0 点';
+                }
+            }
+        }
+
+        window.renderStep3MultiView = function(allPoints, partPointsList) {
+            const slot = getWbSlot(3); if (!slot) return;
+            cleanupEngines(stepEngines[3]); stepEngines[3] = [];
+            step3PartList = partPointsList; step3CurrentIndex = 0; step3CurrentEngine = null;
+            const parentWidth = slot.clientWidth || (getViewer().clientWidth - 60); const PANEL_SIZE = Math.floor(parentWidth * 0.4);
+            slot.innerHTML = `
+                <div style="display:flex; flex-direction:column; gap:12px; width:100%; align-items:center;">
+                    <div id="step3-nav-row" style="display:flex; align-items:center; gap:16px; justify-content:center;">
+                        <button id="step3-prev-btn" class="step3-nav-btn">◀ 上一个</button>
+                        <span id="step3-part-label" style="color:#ccc; font-size:14px; font-weight:bold;">零件 1 / ${partPointsList.length}</span>
+                        <button id="step3-next-btn" class="step3-nav-btn">下一个 ▶</button>
+                    </div>
+                    <div id="step3-main-panel" class="nb-cell" style="width:${PANEL_SIZE}px; height:${PANEL_SIZE}px; max-width:${PANEL_SIZE}px; max-height:${PANEL_SIZE}px; margin:0 auto;">
+                        <div class="nb-cell-header"><span style="color:#ccc;">零件 <span id="step3-current-num">1</span></span><span id="step3-point-count" style="font-size:10px;color:#666; margin-left:8px;">${partPointsList[0] ? partPointsList[0].length : 0} 点</span></div>
+                        <div id="step3-main-output" class="nb-cell-output" style="flex:1; height:auto;"></div>
+                        <div class="nb-cell-status"><span>DBSCAN 实例分割</span><span>顶点渲染成功</span></div>
+                    </div>
+                </div>
+            `;
+            document.getElementById('step3-prev-btn').addEventListener('click', () => { if (step3CurrentIndex > 0) { step3CurrentIndex--; renderStep3CurrentPart(); } });
+            document.getElementById('step3-next-btn').addEventListener('click', () => { if (step3CurrentIndex < step3PartList.length - 1) { step3CurrentIndex++; renderStep3CurrentPart(); } });
+            requestAnimationFrame(() => requestAnimationFrame(() => { renderStep3CurrentPart(); scrollToElement(document.getElementById('step3-main-panel')); }));
+        };
+
+        window.renderStep4MultiView = function(allRawPoints, allPartsData) {
+            const slot = getWbSlot(4); if (!slot) return;
+            step4AllPartsData = allPartsData;
+            const viewer = document.getElementById('right-viewer'); viewer.classList.add('advanced');
+            const step4Container = document.getElementById('step4-container'); step4Container.classList.add('active');
+            const step3Wrapper = document.getElementById('step3-wrapper'); const step4Panels = document.getElementById('step4-panels');
+            const step3MainPanel = document.getElementById('step3-main-panel'); const step3NavRow = document.getElementById('step3-nav-row');
+            if (step3NavRow && step3NavRow.parentNode) step3Wrapper.appendChild(step3NavRow);
+            if (step3MainPanel && step3MainPanel.parentNode) step3Wrapper.appendChild(step3MainPanel);
+            const panelSize = Math.floor((viewer.clientWidth - 60) * 0.3) - 10; const sn = ['超点池化','FPFH 特征','ISS 关键点','质心聚合'];
+            let html = '';
+            for (let s = 0; s < 4; s++) {
+                html += `<div class="nb-cell step4-square" style="width:${panelSize}px; height:${panelSize}px; max-width:${panelSize}px; max-height:${panelSize}px; margin-bottom:0px; flex-shrink:0;"><div class="nb-cell-header"><span style="color:#ccc;font-size:10px;">${sn[s]}</span><span id="step4-count-${s + 1}" style="font-size:9px;color:#666;margin-left:auto;">-</span></div><div id="step4-panel-${s + 1}" class="nb-cell-output" style="flex:1; height:auto;"></div></div>`;
+            }
+            step4Panels.innerHTML = html;
+            requestAnimationFrame(() => { renderStep3CurrentPart(); scrollToElement(document.getElementById('step4-container')); });
+        };
+
+        window.cleanupStep1Engines = function() { if(step1Engine){destroyEngine(step1Engine);step1Engine=null;} };
+        window.cleanupStep2Engines = function() { if(stepEngines[2] && Array.isArray(stepEngines[2])) { cleanupEngines(stepEngines[2]); } stepEngines[2]=null; };
+        window.cleanupStep3Engines = function() { if (step3CurrentEngine) { destroyEngine(step3CurrentEngine); step3CurrentEngine = null; } stepEngines[3]=null; };
+        window.cleanupStep4Engines = function() { step4Engines.forEach(e => { if (e) destroyEngine(e); }); step4Engines = []; stepEngines[4]=null; };
+
+        window.changePointSize = function(dir) {
+            let nl=currentSizeLevel+dir; if(nl<1)nl=1;else if(nl>10)nl=10;
+            if(nl!==currentSizeLevel){
+                currentSizeLevel=nl;
+                document.getElementById('size-level-label').innerText=`点云显示尺寸: ${nl}档`;
+                const newSize = mapLevelToPointSize(nl);
+                if (step1Engine && step1Engine.mesh && step1Engine.mesh.material) step1Engine.mesh.material.size = newSize;
+                allActiveEngines.forEach(eng => { if (eng && eng.mesh && eng.mesh.material) eng.mesh.material.size = newSize; });
+                if (step5Meshes && step5Meshes.length > 0) { step5Meshes.forEach(m => { if(m && m.material) m.material.size = newSize; }); }
+            }
+        }
+
+        function renderWorkflow() {
+            const navbar=document.getElementById('step-navbar');
+            const iframe=document.getElementById('controls-iframe');
+            const nextBtn=document.getElementById('global-next-btn');
+            const viewer = document.getElementById('right-viewer');
+            
+            if (currentStepIndex === 2) {
+                viewer.classList.add('evolved'); viewer.classList.remove('advanced');
+                document.getElementById('step4-container').classList.remove('active');
+                if(step1Engine) { destroyEngine(step1Engine); step1Engine = null; }
+                if(stepEngines[2] && Array.isArray(stepEngines[2])) { if(stepEngines[2][0]) { destroyEngine(stepEngines[2][0]); stepEngines[2][0] = null; } }
+                clearStep5DualView();
+            } else if (currentStepIndex === 3) {
+                viewer.classList.add('evolved');
+                if(stepEngines[2] && Array.isArray(stepEngines[2])) { if(stepEngines[2][1]) { destroyEngine(stepEngines[2][1]); stepEngines[2][1] = null; } }
+                const step2Container = document.getElementById('step2-container'); if(step2Container) { step2Container.classList.remove('active'); step2Container.style.display = 'none'; }
+                clearStep5DualView();
+            } else if (currentStepIndex === 4) {
+                viewer.classList.add('evolved'); viewer.classList.add('advanced');
+                document.getElementById('step4-container').classList.remove('active');
+                step4Engines.forEach(e => { if (e) destroyEngine(e); }); step4Engines = [];
+                const wbSlot3 = document.getElementById('wb-slot-3'); if (wbSlot3) wbSlot3.innerHTML = '';
+                if (step3CurrentEngine) { destroyEngine(step3CurrentEngine); step3CurrentEngine = null; }
+                if (stepEngines[3]) { cleanupEngines(stepEngines[3]); stepEngines[3] = null; }
+                if(stepEngines[2] && Array.isArray(stepEngines[2])) { if(stepEngines[2][1]) { destroyEngine(stepEngines[2][1]); stepEngines[2][1] = null; } }
+                const step2Container = document.getElementById('step2-container'); if(step2Container) { step2Container.classList.remove('active'); step2Container.style.display = 'none'; }
+                clearStep5DualView();
+                showStep5Panorama(); 
+            } else {
+                viewer.classList.remove('evolved'); viewer.classList.remove('advanced');
+                document.getElementById('step4-container').classList.remove('active');
+                if(currentStepIndex === 0) {
+                    document.getElementById('flow-down-arrow-node').classList.remove('active');
+                    const step2Container = document.getElementById('step2-container');
+                    if (step2Container) {
+                        step2Container.classList.remove('active');
+                        step2Container.style.display = '';
+                    }
+                    cleanupEngines(stepEngines[2]); stepEngines[2] = null;
+                    const s3 = getWbSlot(3); if(s3) s3.innerHTML = '';
+                    const s4 = getWbSlot(4); if(s4) s4.innerHTML = '';
+                }
+                clearStep5DualView();
+            }
+
+            navbar.innerHTML=stepConfigurations.map((cfg,idx)=>{
+                let cls="status-grey"; if(idx===currentStepIndex)cls="status-blue"; else if(idx<=maxVisitedStep)cls="status-green";
+                return `<div class="step-node ${cls}" onclick="jumpToStep(${idx})"><div class="step-circle">${cfg.label}</div><div class="step-text">${cfg.text}</div></div>`;
+            }).join('');
+            
+            const cfg=stepConfigurations[currentStepIndex];
+            const src=`./steps/${cfg.fileName}`;
+            if(iframe.getAttribute('src')!==src) iframe.src=src;
+            iframe.onload=()=>{if(iframe.contentWindow){iframe.contentWindow.require=window.nodeRequire;iframe.contentWindow.process=window.process;}};
+            
+            if (currentStepIndex === 4) {
+                if (maxAllowedStep > currentStepIndex) {
+                    showReturnHomeButton();
+                } else {
+                    nextBtn.disabled = true;
+                    nextBtn.innerText = '请点击右侧零件图纸进行匹配';
+                    nextBtn.style.background = '#6f42c1';
+                    nextBtn.onclick = null;
+                }
+            } else {
+                const canGo=maxAllowedStep>currentStepIndex;
+                nextBtn.disabled=!(canGo&&currentStepIndex<stepConfigurations.length-1);
+                nextBtn.innerText=(canGo&&currentStepIndex<stepConfigurations.length-1)?`下一步: ${stepConfigurations[currentStepIndex+1].text} ➔`:(currentStepIndex===stepConfigurations.length-1?"🎉 全流程配置就绪":"请先执行当前阶段调参");
+                nextBtn.style.background = '';
+                nextBtn.onclick=canGo?()=>{ currentStepIndex++; maxVisitedStep=Math.max(maxVisitedStep,currentStepIndex); renderWorkflow(); }:null;
+            }
+
+            highlightCurrentStepInManual();
+        }
+
+        window.jumpToStep=async function(ti){
+            if (ti < 0 || ti >= stepConfigurations.length) return;
+            if (ti > maxVisitedStep) return;
+            restoreCompletedStep(ti);
+        }
+        window.unlockNextStep=function(){ maxAllowedStep=Math.max(maxAllowedStep,currentStepIndex+1); renderWorkflow(); }
+        window.update3DPointCloud=function(pa){ if(!pa||pa.length===0)return; if(currentStepIndex===0&&typeof window.renderStep1View==='function')window.renderStep1View(pa); }
+    </script>
+</body>
+</html>

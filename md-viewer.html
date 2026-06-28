@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>说明书查看器</title>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #1a1a1a;
+            color: #d4d4d4;
+            font-size: 13px;
+            line-height: 1.6;
+            padding: 0;
+            overflow-y: auto;
+            scroll-behavior: smooth;
+        }
+        
+        body::-webkit-scrollbar { width: 4px; }
+        body::-webkit-scrollbar-track { background: transparent; }
+        body::-webkit-scrollbar-thumb { background: #444; border-radius: 2px; }
+
+        .markdown-body { padding: 0; }
+        .markdown-body h1,
+        .markdown-body h2,
+        .markdown-body h3,
+        .markdown-body h4 {
+            color: #fff;
+            border-bottom: 1px solid #2d2d2d;
+            padding-bottom: 8px;
+            margin-top: 20px;
+            margin-bottom: 12px;
+        }
+        .markdown-body h1 { font-size: 1.5em; }
+        .markdown-body h2 { font-size: 1.3em; }
+        .markdown-body h3 { font-size: 1.1em; }
+        .markdown-body p { margin-bottom: 12px; }
+        .markdown-body a { color: #4fc3f7; text-decoration: none; }
+        .markdown-body a:hover { text-decoration: underline; }
+        .markdown-body pre {
+            background-color: #1e1e1e;
+            border: 1px solid #333;
+            border-radius: 6px;
+            padding: 14px;
+            overflow-x: auto;
+            margin: 12px 0;
+        }
+        .markdown-body code {
+            font-family: 'SF Mono', 'Fira Code', monospace;
+            color: #569cd6;
+            font-size: 0.9em;
+            background-color: #252526;
+            padding: 2px 6px;
+            border-radius: 3px;
+        }
+        .markdown-body pre code {
+            background-color: transparent;
+            padding: 0;
+        }
+        .markdown-body ul, .markdown-body ol {
+            padding-left: 24px;
+            margin-bottom: 12px;
+        }
+        .markdown-body li { margin-bottom: 4px; }
+        .markdown-body blockquote {
+            border-left: 3px solid #007acc;
+            padding: 8px 16px;
+            margin: 12px 0;
+            background: #1e1e1e;
+            color: #aaa;
+        }
+        .markdown-body table {
+            border-collapse: collapse;
+            width: 100%;
+            margin: 12px 0;
+        }
+        .markdown-body th, .markdown-body td {
+            border: 1px solid #333;
+            padding: 8px 12px;
+            text-align: left;
+        }
+        .markdown-body th {
+            background: #252526;
+            font-weight: 600;
+        }
+        .markdown-body img { 
+            max-width: 100%; 
+            border-radius: 4px;
+            display: block;
+            margin: 12px 0;
+        }
+
+        /* 高亮样式 */
+        .md-highlight {
+            background: linear-gradient(90deg, rgba(0, 122, 204, 0.35) 0%, rgba(0, 122, 204, 0.1) 100%);
+            border-left: 3px solid #007acc;
+            padding: 8px 12px;
+            margin: 4px 0;
+            border-radius: 0 4px 4px 0;
+            animation: highlightPulse 2s ease-in-out;
+        }
+
+        @keyframes highlightPulse {
+            0% { background: rgba(0, 122, 204, 0.1); }
+            50% { background: rgba(0, 122, 204, 0.5); }
+            100% { background: rgba(0, 122, 204, 0.35); }
+        }
+
+        .loading-state, .error-state, .empty-state {
+            text-align: center;
+            padding: 40px 20px;
+        }
+        .loading-state { color: #888; }
+        .error-state { color: #f44336; }
+        .empty-state { color: #666; font-style: italic; }
+        
+        .spinner {
+            display: inline-block;
+            width: 32px;
+            height: 32px;
+            border: 3px solid #333;
+            border-top-color: #007acc;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin-bottom: 12px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <div id="content" class="empty-state">
+        <p>📄 等待加载说明书...</p>
+    </div>
+
+    <script>
+        if (typeof marked !== 'undefined') {
+            marked.setOptions({
+                gfm: true,
+                breaks: true,
+                sanitize: false,
+                headerIds: true,
+                mangle: false
+            });
+        }
+
+        const contentDiv = document.getElementById('content');
+        let currentBasePath = '';
+        let currentMdSource = '';
+
+        function getBasePath(mdSource) {
+            if (!mdSource || mdSource.startsWith('http://') || mdSource.startsWith('https://')) {
+                return '';
+            }
+            const lastSlash = mdSource.lastIndexOf('/');
+            if (lastSlash >= 0) {
+                return mdSource.substring(0, lastSlash + 1);
+            }
+            return './';
+        }
+
+        function fixImagePaths(htmlContent, basePath) {
+            if (!basePath) return htmlContent;
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(htmlContent, 'text/html');
+            const images = doc.querySelectorAll('img');
+            images.forEach(img => {
+                const src = img.getAttribute('src');
+                if (src && !src.startsWith('http://') && 
+                    !src.startsWith('https://') && 
+                    !src.startsWith('data:') &&
+                    !src.startsWith('/')) {
+                    img.setAttribute('src', basePath + src);
+                }
+            });
+            return doc.body.innerHTML;
+        }
+
+        function addHeadingIds(container) {
+            const headings = container.querySelectorAll('h1, h2, h3, h4, h5, h6');
+            const usedIds = new Set();
+            headings.forEach((heading, index) => {
+                let baseId = heading.textContent
+                    .trim()
+                    .toLowerCase()
+                    .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-')
+                    .replace(/^-|-$/g, '');
+                if (!baseId) baseId = `heading-${index}`;
+                let uniqueId = baseId;
+                let counter = 1;
+                while (usedIds.has(uniqueId)) {
+                    uniqueId = `${baseId}-${counter}`;
+                    counter++;
+                }
+                usedIds.add(uniqueId);
+                heading.id = uniqueId;
+            });
+        }
+
+        // 🌟 提取 Parts List 表格中的图片信息
+        function extractPartsListImages() {
+            const images = [];
+            
+            // 查找 Parts List 标题后的第一个表格
+            const headings = contentDiv.querySelectorAll('h2');
+            let partsListHeading = null;
+            
+            for (const h of headings) {
+                if (h.textContent.trim() === 'Parts List') {
+                    partsListHeading = h;
+                    break;
+                }
+            }
+            
+            if (!partsListHeading) {
+                console.log('⚠️ 未找到 Parts List 标题');
+                return images;
+            }
+
+            // 找到 Parts List 后面的表格
+            let table = partsListHeading.nextElementSibling;
+            while (table && table.tagName !== 'TABLE') {
+                table = table.nextElementSibling;
+            }
+
+            if (!table) {
+                console.log('⚠️ 未找到 Parts List 表格');
+                return images;
+            }
+
+            // 解析表格行（跳过表头）
+            const rows = table.querySelectorAll('tbody tr');
+            rows.forEach((row, index) => {
+                const cells = row.querySelectorAll('td');
+                const img = row.querySelector('img');
+                
+                if (img) {
+                    const partId = cells[0]?.textContent?.trim() || `Part ${index}`;
+                    const quantity = cells[1]?.textContent?.trim() || '1';
+                    const imgSrc = img.getAttribute('src');
+                    
+                    images.push({
+                        partId: partId,
+                        quantity: quantity,
+                        imgSrc: imgSrc,
+                        partIndex: index
+                    });
+                }
+            });
+
+            console.log('🖼️ 提取到零件图片:', images);
+            return images;
+        }
+
+        // 🌟 提取 Assembly Steps 中的步骤图片
+        function extractStepImages() {
+            const stepImages = [];
+            
+            const headings = contentDiv.querySelectorAll('h3');
+            
+            headings.forEach((heading) => {
+                const text = heading.textContent.trim();
+                const stepMatch = text.match(/Step\s*(\d+)/i);
+                
+                if (stepMatch) {
+                    const stepNumber = parseInt(stepMatch[1]);
+                    const images = [];
+                    
+                    // 查找该步骤下的所有图片
+                    let nextEl = heading.nextElementSibling;
+                    let nextHeading = null;
+                    
+                    // 找到下一个 h3 标题作为边界
+                    let tempEl = heading.nextElementSibling;
+                    while (tempEl) {
+                        if (tempEl.tagName === 'H3') {
+                            nextHeading = tempEl;
+                            break;
+                        }
+                        tempEl = tempEl.nextElementSibling;
+                    }
+                    
+                    // 在当前标题和下一个标题之间查找图片
+                    let el = heading.nextElementSibling;
+                    while (el && el !== nextHeading) {
+                        const imgs = el.querySelectorAll('img');
+                        imgs.forEach(img => {
+                            images.push({
+                                src: img.getAttribute('src'),
+                                alt: img.getAttribute('alt') || ''
+                            });
+                        });
+                        el = el.nextElementSibling;
+                    }
+                    
+                    stepImages.push({
+                        stepNumber: stepNumber,
+                        title: text,
+                        images: images
+                    });
+                }
+            });
+            
+            console.log('🖼️ 提取到步骤图片:', stepImages);
+            return stepImages;
+        }
+
+        function extractToc() {
+            const headings = contentDiv.querySelectorAll('h1, h2, h3, h4, h5, h6');
+            const toc = [];
+            headings.forEach((heading, index) => {
+                toc.push({
+                    index: index,
+                    tag: heading.tagName.toLowerCase(),
+                    text: heading.textContent.trim(),
+                    id: heading.id,
+                    element: heading
+                });
+            });
+            return toc;
+        }
+
+        function findStepInToc(toc, stepNumber) {
+            const patterns = [
+                new RegExp(`[Ss]tep\\s*${stepNumber}`, 'i'),
+                new RegExp(`步骤\\s*${stepNumber}`),
+                new RegExp(`第\\s*${stepNumber}\\s*步`),
+                new RegExp(`^${stepNumber}[、.．]`),
+                new RegExp(`^#${stepNumber}\\s`),
+                new RegExp(`阶段\\s*${stepNumber}`),
+            ];
+
+            for (const item of toc) {
+                for (const pattern of patterns) {
+                    if (pattern.test(item.text)) {
+                        return item;
+                    }
+                }
+            }
+            return null;
+        }
+
+        function findHeadingByKeyword(toc, keyword) {
+            const lowerKeyword = keyword.toLowerCase();
+            
+            for (const item of toc) {
+                if (item.text === keyword || item.text.toLowerCase() === lowerKeyword) {
+                    return item;
+                }
+            }
+            
+            for (const item of toc) {
+                if (item.text.includes(keyword) || item.text.toLowerCase().includes(lowerKeyword)) {
+                    return item;
+                }
+            }
+            
+            return null;
+        }
+
+        function clearHighlights() {
+            const highlightedElements = contentDiv.querySelectorAll('.md-highlight');
+            highlightedElements.forEach(el => {
+                el.classList.remove('md-highlight');
+            });
+        }
+
+        function highlightAndScrollToElement(element) {
+            if (!element) return;
+            
+            clearHighlights();
+            
+            element.classList.add('md-highlight');
+            
+            const yOffset = -20;
+            const y = element.getBoundingClientRect().top + window.pageYOffset + yOffset;
+            window.scrollTo({ top: y, behavior: 'smooth' });
+            
+            console.log('🎯 已定位到:', element.textContent.substring(0, 60));
+        }
+
+        function highlightByStep(stepNumber) {
+            const toc = extractToc();
+            const target = findStepInToc(toc, stepNumber);
+            if (target) {
+                highlightAndScrollToElement(target.element);
+                return true;
+            }
+            console.warn('⚠️ 未找到步骤', stepNumber, '的标题');
+            return false;
+        }
+
+        function highlightByKeyword(keyword) {
+            const toc = extractToc();
+            const target = findHeadingByKeyword(toc, keyword);
+            if (target) {
+                highlightAndScrollToElement(target.element);
+                return true;
+            }
+            console.warn('⚠️ 未找到关键词:', keyword);
+            return false;
+        }
+
+        async function renderMarkdown(mdSource) {
+            if (!mdSource) {
+                contentDiv.className = 'empty-state';
+                contentDiv.innerHTML = '<p>📄 等待加载说明书...</p>';
+                return;
+            }
+
+            currentMdSource = mdSource;
+            contentDiv.className = 'loading-state';
+            contentDiv.innerHTML = `
+                <div class="spinner"></div>
+                <p>正在加载说明书...</p>
+            `;
+
+            try {
+                let rawMd = '';
+
+                if (mdSource.startsWith('http://') || 
+                    mdSource.startsWith('https://') || 
+                    mdSource.startsWith('./') || 
+                    mdSource.startsWith('/') || 
+                    mdSource.endsWith('.md')) {
+                    
+                    currentBasePath = getBasePath(mdSource);
+                    const response = await fetch(mdSource);
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                    }
+                    rawMd = await response.text();
+                } else {
+                    currentBasePath = '';
+                    rawMd = mdSource;
+                }
+
+                if (typeof marked !== 'undefined') {
+                    contentDiv.className = 'markdown-body';
+                    let htmlContent = marked.parse(rawMd);
+                    
+                    if (currentBasePath) {
+                        htmlContent = fixImagePaths(htmlContent, currentBasePath);
+                    }
+                    
+                    contentDiv.innerHTML = htmlContent;
+                    addHeadingIds(contentDiv);
+                } else {
+                    contentDiv.className = '';
+                    contentDiv.innerHTML = `<pre style="white-space:pre-wrap;">${escapeHtml(rawMd)}</pre>`;
+                }
+
+                // 🌟 提取 Parts List 图片和步骤图片
+                const partsImages = extractPartsListImages();
+                const stepImages = extractStepImages();
+                
+                // 🌟 发送目录结构 + 图片信息
+                const toc = extractToc();
+                const tocData = toc.map(item => ({
+                    tag: item.tag,
+                    text: item.text,
+                    id: item.id,
+                    index: item.index
+                }));
+                
+                if (window.parent && window.parent !== window) {
+                    window.parent.postMessage({
+                        type: 'toc-ready',
+                        toc: tocData,
+                        partsImages: partsImages,
+                        stepImages: stepImages
+                    }, '*');
+                }
+
+                console.log('✅ 说明书渲染成功');
+                console.log('📋 目录:', tocData.map(t => `[${t.tag}] ${t.text}`).join(' | '));
+                console.log('🖼️ 零件图片:', partsImages.length, '张');
+                console.log('🖼️ 步骤图片:', stepImages.length, '个步骤');
+                
+            } catch (err) {
+                console.error('❌ 说明书加载失败:', err);
+                contentDiv.className = 'error-state';
+                contentDiv.innerHTML = `
+                    <strong>❌ 说明书加载失败</strong><br>
+                    <span style="font-size:11px;">${escapeHtml(err.message)}</span>
+                `;
+            }
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // 🔥 监听消息
+        window.addEventListener('message', (event) => {
+            const data = event.data || {};
+            
+            switch (data.type) {
+                case 'load-md':
+                    renderMarkdown(data.mdSource);
+                    break;
+                    
+                case 'highlight-step':
+                    highlightByStep(data.step);
+                    break;
+                    
+                case 'highlight-heading':
+                    highlightByKeyword(data.keyword);
+                    break;
+                    
+                case 'clear-highlight':
+                    clearHighlights();
+                    break;
+                    
+                case 'get-toc':
+                    const toc = extractToc();
+                    const partsImages = extractPartsListImages();
+                    const stepImages = extractStepImages();
+                    if (window.parent && window.parent !== window) {
+                        window.parent.postMessage({
+                            type: 'toc-data',
+                            toc: toc.map(item => ({
+                                tag: item.tag,
+                                text: item.text,
+                                id: item.id
+                            })),
+                            partsImages: partsImages,
+                            stepImages: stepImages
+                        }, '*');
+                    }
+                    break;
+            }
+        });
+
+        // URL 参数加载
+        const urlParams = new URLSearchParams(window.location.search);
+        const mdParam = urlParams.get('md');
+        if (mdParam) {
+            renderMarkdown(decodeURIComponent(mdParam));
+        }
+    </script>
+</body>
+</html>

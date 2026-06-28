@@ -1,0 +1,8 @@
+model:
+    vision_encoder: ./match_model/dinov2-base
+    channel: 21
+    pc_feat_dim: 512
+    color_dim: 128
+    hidden_dim: 1024
+    out_dim: 768
+    k: 4

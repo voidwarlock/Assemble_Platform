@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body { margin: 0; padding: 20px; font-family: -apple-system, sans-serif; background: transparent; color: #fff; }
+        h3 { font-size: 16px; margin-bottom: 20px; color: #007acc; border-bottom: 1px solid #333; padding-bottom: 8px; }
+        .form-group { margin-bottom: 20px; }
+        .form-group label { display: block; font-size: 12px; color: #aaa; margin-bottom: 8px; }
+        .form-group input[type="range"] { width: 100%; accent-color: #007acc; cursor: pointer; }
+        .val-display { font-size: 11px; text-align: right; color: #0098ff; margin-top: 4px; font-family: monospace; }
+        .action-btn {
+            width: 100%; padding: 11px; background: #28a745; border: none; color: white; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: bold; transition: 0.2s;
+        }
+        .action-btn:hover { opacity: 0.9; }
+        .status-info { margin-top: 15px; font-size: 12px; color: #888; background: #1e1e1e; padding: 10px; border-radius: 4px; line-height: 1.5; display: none; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+
+    <h3>🛠️ Step 2: 地面背景剔除</h3>
+    
+    <div class="form-group">
+        <label>RANSAC 距离阈值 (Distance Threshold)</label>
+        <input type="range" id="ransac-th" min="0.005" max="0.05" step="0.001" value="0.01" 
+               oninput="document.getElementById('th-val').innerText = this.value">
+        <div class="val-display">当前参数: <span id="th-val">0.01</span></div>
+    </div>
+
+    <button class="action-btn" id="exec-btn">实时剔除桌面背景</button>
+
+    <div class="status-info" id="status-box"></div>
+
+    <script>
+        const { ipcRenderer } = require('electron');
+
+        document.getElementById('exec-btn').onclick = async () => {
+            const threshold = document.getElementById('ransac-th').value;
+            const statusBox = document.getElementById('status-box');
+            
+            if (window.parent && typeof window.parent.beginStepExecution === 'function') {
+                window.parent.beginStepExecution();
+            }
+
+            statusBox.style.display = "block";
+            statusBox.innerHTML = "⏳ 正在通过 IPC 网桥请求 Python 运行 RANSAC 算法剥离平面...";
+
+            try {
+                const [planeResponse, objectResponse] = await Promise.all([
+                    ipcRenderer.invoke('execute-pipeline-step', {
+                        stepId: 2,
+                        args: { ransac_threshold: parseFloat(threshold) },
+                        renderParams: { sub_channel: 1, pc_idx: 0 }
+                    }),
+                    ipcRenderer.invoke('execute-pipeline-step', {
+                        stepId: 2,
+                        args: { ransac_threshold: parseFloat(threshold) },
+                        renderParams: { sub_channel: 0, pc_idx: 0 }
+                    })
+                ]);
+
+                const planePoints = planeResponse.render_points;
+                const objectPoints = objectResponse.render_points;
+
+                const planeCount = Array.isArray(planePoints) ? planePoints.length : 0;
+                const objectCount = Array.isArray(objectPoints) ? objectPoints.length : 0;
+
+                statusBox.innerHTML = `🟢 <b>背景剔除完成!</b><br>
+                                       ➔ 桌面底座点数: ${planeCount}<br>
+                                       ➔ 悬浮零件点数: ${objectCount}<br>
+                                       ➔ 状态: ${objectResponse.step_data.status || 'Success'}`;
+
+                if (window.parent && typeof window.parent.renderStep2DualView === 'function') {
+                    window.parent.renderStep2DualView(planePoints, objectPoints);
+                }
+
+                if (window.parent && typeof window.parent.update3DPointCloud === 'function') {
+                    window.parent.update3DPointCloud(objectPoints);
+                }
+
+                if (window.parent && typeof window.parent.unlockNextStep === 'function') {
+                    window.parent.unlockNextStep();
+                }
+
+            } catch (err) {
+                statusBox.innerHTML = `❌ 算法网桥计算失败:<br><span style="color:#f44336; font-family:monospace; font-size:11px;">${err.message}</span>`;
+            }
+        };
+    </script>
+</body>
+</html>

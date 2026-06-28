@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body { 
+            margin: 0; padding: 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; 
+            background: transparent; color: #fff; user-select: none; overflow-x: hidden;
+        }
+        h3 { font-size: 14px; margin-bottom: 20px; color: #007acc; border-bottom: 1px solid #2d2d2d; padding-bottom: 8px; font-weight: 600; }
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; font-size: 11px; color: #888; margin-bottom: 6px; font-family: monospace; }
+        .form-group input[type="text"] {
+            width: 100%; background: #252526; border: 1px solid #3c3c3c; color: white; padding: 8px 10px; 
+            border-radius: 4px; font-size: 12px; box-sizing: border-box; font-family: monospace; transition: border 0.2s;
+        }
+        .form-group input[type="text"]:focus { border-color: #007acc; outline: none; }
+        .action-btn {
+            width: 100%; padding: 11px; background: #007acc; border: none; color: white; 
+            border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: bold; 
+            margin-top: 15px; transition: all 0.2s;
+        }
+        .action-btn:hover:not(:disabled) { background: #0098ff; }
+        .action-btn:disabled { background: #2d2d2d; color: #555; cursor: not-allowed; }
+        
+        .status-info { 
+            margin-top: 15px; font-size: 12px; color: #aaa; background: #1e1e1e; 
+            border: 1px solid #2d2d2d; padding: 12px; border-radius: 4px; line-height: 1.6; 
+            display: none; word-break: break-all;
+        }
+    </style>
+</head>
+<body>
+
+    <h3>📂 Step 1: 原始数据输入</h3>
+    
+    <div class="form-group">
+        <label>本地场景点云路径 (.ply / .pcd)</label>
+        <input type="text" id="ply-path" value="./data/2/real_scene_2.ply" spellcheck="false">
+    </div>
+
+    <!-- 🌟 说明书路径输入框 -->
+    <div class="form-group">
+        <label>📄 说明书路径 (.md)</label>
+        <input type="text" id="manual-path" value="./data/2/manual.md" spellcheck="false">
+    </div>
+
+    <button class="action-btn" id="exec-btn">读取并渲染点云</button>
+
+    <div class="status-info" id="status-box"></div>
+
+    <script>
+        const { ipcRenderer } = require('electron');
+
+        document.getElementById('exec-btn').onclick = async () => {
+            const plyPath = document.getElementById('ply-path').value;
+            const manualPath = document.getElementById('manual-path').value;
+            const execBtn = document.getElementById('exec-btn');
+            const statusBox = document.getElementById('status-box');
+            
+            if (window.parent && typeof window.parent.beginStepExecution === 'function') {
+                window.parent.beginStepExecution();
+            }
+
+            execBtn.disabled = true;
+            statusBox.style.display = "block";
+            statusBox.innerHTML = "⏳ 正在拉起 Python 内联常驻引擎解析点云...";
+
+            try {
+                const response = await ipcRenderer.invoke('execute-pipeline-step', {
+                    stepId: 1,
+                    args: { input_path: plyPath, source_type: "file" },
+                    renderParams: { sub_channel: 0, pc_idx: 0 }
+                });
+
+                if (!response || !response.render_points) {
+                    throw new Error("后台未返回可供 WebGL 渲染的点云平铺矩阵数据。");
+                }
+
+                const stepData = response.step_data || {};     
+                const pointsList = response.render_points;     
+
+                statusBox.innerHTML = `🟢 <b>后端点云无损加载成功!</b><br>
+                                       ➔ 原始场景总点数: <span style="color:#0098ff; font-family:monospace;">${Math.floor(pointsList.length / 6)}</span><br>
+                                       ➔ 状态特征: <span style="color:#28a745;">${stepData.status || 'Success'}</span>`;
+
+                // 🔥 委托父窗口渲染Step1视图，并传递说明书路径
+                if (window.parent && typeof window.parent.renderStep1View === 'function') {
+                    window.parent.renderStep1View(pointsList, manualPath);
+                }
+
+                // 更新全局视图 + 解锁下一步
+                if (window.parent && typeof window.parent.update3DPointCloud === 'function') {
+                    window.parent.update3DPointCloud(pointsList); 
+                    window.parent.unlockNextStep();               
+                }
+
+            } catch (err) {
+                statusBox.innerHTML = `❌ 算法网桥计算失败:<br><span style="color:#f44336; font-family:monospace; font-size:11px; white-space: pre-wrap;">${err.message}</span>`;
+            } finally {
+                execBtn.disabled = false;
+            }
+        };
+    </script>
+</body>
+</html>
